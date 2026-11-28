@@ -7,22 +7,21 @@ import FilterBar from "@/components/FilterBar";
 import Pagination from "@/components/Pagination";
 import type { Expense, ExpenseFilters, ExpenseListResponse, RentalProperty, Vehicle } from "@/types/expense";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 
 const PAGE_SIZE = 25;
-const EMPTY_FILTERS: ExpenseFilters = {
-  bank: "",
-  category: "",
-  date_from: "",
-  date_to: "",
-  description: "",
-  comments: "",
-  property_id: "",
-  vehicle_id: "",
-  overridden_only: false,
-};
 
+// useSearchParams() makes the page render on the client only; without a Suspense
+// boundary around it, `next build` fails while prerendering /expenses.
 export default function ExpensesPage() {
+  return (
+    <Suspense fallback={<div className="flex justify-center py-16 text-sm text-gray-500">Loading…</div>}>
+      <ExpensesPageContent />
+    </Suspense>
+  );
+}
+
+function ExpensesPageContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
