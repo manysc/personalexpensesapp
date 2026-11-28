@@ -1585,6 +1585,10 @@ def _sync_property_by_tenant(session: Session, prop: "_RentalProperty") -> int:
     neither. If every token is shared, all of them must match.
     See core/tenant_matching.py.
 
+    Only "Real State" expenses are linked. A tenant's name also turns up in payments that
+    belong elsewhere: the Stonefield tenant (rent arrives as "Jose Soto") is also the
+    handyman paid as "Ruben Soto" for work on other properties, and surnames recur in
+    unrelated merchants. Those payments must not be attributed to the tenant's property.
     Only expenses with no property yet are touched, so a manual assignment is
     never overwritten. Returns the number of expenses updated.
     """
@@ -1614,7 +1618,7 @@ def _sync_property_by_tenant(session: Session, prop: "_RentalProperty") -> int:
 
     stmt = (
         sa_update(_AllExpense)
-        .where(match_condition, _AllExpense.property_id.is_(None))
+        .where(match_condition, _AllExpense.category == "Real State", _AllExpense.property_id.is_(None))
         .values(property_id=property_id)
         .execution_options(synchronize_session="fetch")
     )
