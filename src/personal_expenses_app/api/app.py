@@ -1385,14 +1385,16 @@ def update_category(
 ):
     """Update an existing category and re-categorize matching expenses.
 
-    Renaming propagates to non-overridden expenses only. Keyword re-apply
-    updates any expense (including overridden ones) whose current category
-    doesn't already match this category's name.
+    Renaming propagates to non-overridden expenses only. Keywords that were
+    added or removed are re-applied the way an import would categorize: only
+    non-overridden expenses, case-sensitive matching, first matching category
+    (by id) wins. Expenses you categorized by hand are never touched.
     """
     row = session.get(_Category, category_id)
     if row is None:
         raise HTTPException(status_code=404, detail=f"Category {category_id} not found.")
     old_name = str(row.name)  # type: ignore[arg-type]
+    old_keywords = set(json.loads(row.keywords or "[]"))  # type: ignore[arg-type]
     new_name = body.name.strip()
     row.name = new_name
     row.keywords = json.dumps(body.keywords)
@@ -1413,22 +1415,47 @@ def update_category(
         )
         total_updated += result.rowcount  # type: ignore[attr-defined]
 
-    # Re-apply keywords: update expenses matching any keyword whose category is
-    # not already this one. This includes overridden expenses whose category is
-    # stale/wrong relative to the keyword match; the overridden flag itself is
-    # left unchanged.
-    if body.keywords:
-        conditions = " OR ".join(f"description ILIKE :kw{i}" for i in range(len(body.keywords)))
-        params: dict = {"cat": new_name}
-        params.update({f"kw{i}": f"%{kw}%" for i, kw in enumerate(body.keywords)})
-        result = session.execute(
-            text(f"UPDATE all_expenses SET category = :cat WHERE category IS DISTINCT FROM :cat AND ({conditions})"),
-            params,
-        )
-        total_updated += result.rowcount  # type: ignore[attr-defined]
+    session.commit()
+
+    # Re-apply only the keywords that changed, never to overridden expenses.
+    changed_keywords = sorted(old_keywords.symmetric_difference(body.keywords))
+    total_updated += _reapply_changed_keywords(session, new_name, changed_keywords)
 
     session.commit()
     return CategoryResponse.from_orm_row(row, updated_expenses=total_updated)
+
+
+def _reapply_changed_keywords(session: Session, category_name: str, changed_keywords: list[str]) -> int:
+    """Re-categorize non-overridden expenses affected by added/removed keywords.
+
+    SQL narrows the rows with a case-insensitive prefilter (a superset); the
+    categorizer then decides case-sensitively with the full, updated keyword
+    table, exactly as the import pipeline would.
+    """
+    changed = [k for k in changed_keywords if k]
+    if not changed:
+        return 0
+    conditions = " OR ".join(f"description ILIKE :kw{i} ESCAPE '\\'" for i in range(len(changed)))
+    params: dict = {"cat": category_name}
+    params.update({
+        f"kw{i}": "%" + kw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        for i, kw in enumerate(changed)
+    })
+    rows = session.execute(
+        text(
+            "SELECT id, description, category, overridden FROM all_expenses "
+            f"WHERE overridden = false AND (category = :cat OR {conditions})"
+        ),
+        params,
+    ).all()
+    categorizer = RuleBasedExpenseCategorizer(_load_category_keywords())
+    plan = categorizer.plan_keyword_reapply(rows, changed, category_name)
+    for expense_id, new_category in plan:
+        session.execute(
+            text("UPDATE all_expenses SET category = :cat WHERE id = :id AND overridden = false"),
+            {"cat": new_category, "id": expense_id},
+        )
+    return len(plan)
 
 
 @app.delete("/categories/{category_id}", status_code=204)

@@ -404,8 +404,10 @@ def create_category(name: str, keywords: list[str] | None = None) -> Any:
 def update_category(category_id: int, name: str, keywords: list[str]) -> Any:
     """Rename a category and/or replace its keywords, then re-categorize matching expenses.
 
-    Renames propagate to non-overridden expenses; keywords are re-applied to all matching expenses,
-    including overridden ones. Pass the full keyword list (it replaces the existing one).
+    Renames propagate to non-overridden expenses. Keywords that were added or removed are re-applied
+    the way an import categorizes (case-sensitive, first matching category by id wins) and only to
+    expenses that are not overridden, so manual categories are never changed. Pass the full keyword
+    list (it replaces the existing one).
     """
     return _request("PUT", f"/categories/{category_id}", json={"name": name, "keywords": keywords})
 

@@ -191,15 +191,46 @@ class RuleBasedExpenseCategorizer:
             f"Category: {row['Category']}"
         )
 
-    def _rule_based_categorization(self, row):
-        description = row["Description"]
+    def categorize(self, description) -> str:
+        """Category for one description: case-sensitive substring, first match wins, else "Other"."""
         desc = str(description)
         for cat, keywords in self._categories.items():
             for k in keywords:
                 if k in desc:
                     return cat
-        RuleBasedExpenseCategorizer._log_uncategorized_expense(row)
         return "Other"
+
+    def _rule_based_categorization(self, row):
+        category = self.categorize(row["Description"])
+        if category == "Other":
+            RuleBasedExpenseCategorizer._log_uncategorized_expense(row)
+        return category
+
+    def plan_keyword_reapply(self, expenses, changed_keywords, category_name):
+        """Expenses whose category should change after a category's keywords were edited.
+
+        ``expenses`` are ``(id, description, category, overridden)`` tuples and the
+        categorizer must already hold the updated keywords. Only expenses that are
+        not overridden and that either contain an added/removed keyword
+        (case-sensitive, as on import) or currently sit in ``category_name`` are
+        considered; each gets the category an import would give it, which keeps the
+        first-match-wins order between categories. Returns ``[(id, new_category)]``
+        for the ones that differ.
+        """
+        changed = [k for k in changed_keywords if k]
+        if not changed:
+            return []
+        plan = []
+        for expense_id, description, category, overridden in expenses:
+            if overridden:
+                continue
+            desc = str(description or "")
+            if category != category_name and not any(k in desc for k in changed):
+                continue
+            new_category = self.categorize(desc)
+            if new_category != category:
+                plan.append((expense_id, new_category))
+        return plan
 
     def categorize_expenses(self, df):
         df["Category"] = df.apply(self._rule_based_categorization, axis=1)
