@@ -1,6 +1,7 @@
 "use client";
 
 import type { Category, Expense, RentalProperty } from "@/types/expense";
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 
 interface Props {
@@ -273,7 +274,8 @@ export default function AddExpenseModal({ onClose, onSuccess }: Props) {
               {receiptFile ? (
                 <div className="flex items-center gap-3 rounded border border-gray-200 bg-gray-50 px-3 py-2">
                   {receiptPreview ? (
-                    <img src={receiptPreview} alt="preview" className="h-10 w-10 rounded object-cover shrink-0" />
+                    // A blob: URL of the picked file; next/image serves it as-is, without the optimizer.
+                    <Image src={receiptPreview} alt="preview" width={40} height={40} className="h-10 w-10 rounded object-cover shrink-0" />
                   ) : (
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="h-8 w-8 shrink-0 text-gray-400" aria-hidden="true">
                       <path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h6.879a1.5 1.5 0 0 1 1.06.44l2.122 2.12a1.5 1.5 0 0 1 .439 1.061V12.5A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5v-9Z" />

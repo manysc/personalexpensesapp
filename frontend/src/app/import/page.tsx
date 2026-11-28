@@ -37,7 +37,8 @@ export default function ImportPage() {
   const [year, setYear] = useState("2026");
   const [selectedMonths, setSelectedMonths] = useState<MonthSet>(emptyMonthSets);
   const [availableFiles, setAvailableFiles] = useState<MonthSet>(emptyMonthSets);
-  const [loadingFiles, setLoadingFiles] = useState(false);
+  // Year that availableFiles was loaded for; the files are loading while it differs from `year`.
+  const [filesYear, setFilesYear] = useState<string | null>(null);
   const [uploading, setUploading] = useState<Record<string, boolean>>({});
   const [running, setRunning] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -45,11 +46,13 @@ export default function ImportPage() {
   const [hasError, setHasError] = useState(false);
   const busy = running || checking;
   const outputRef = useRef<HTMLPreElement>(null);
+  const validYear = /^\d{4}$/.test(year);
+  const loadingFiles = validYear && filesYear !== year;
 
   // Load available statement files whenever year changes
   useEffect(() => {
-    if (!year.trim() || !/^\d{4}$/.test(year)) return;
-    setLoadingFiles(true);
+    if (!validYear) return;
+    let cancelled = false;
     Promise.all(
       BANKS.map(async ({ key }) => {
         try {
@@ -60,12 +63,14 @@ export default function ImportPage() {
         }
       })
     ).then((results) => {
+      if (cancelled) return;
       const files = emptyMonthSets();
       for (const [k, months] of results) files[k as BankKey] = new Set(months);
       setAvailableFiles(files);
-      setLoadingFiles(false);
+      setFilesYear(year);
     });
-  }, [year]);
+    return () => { cancelled = true; };
+  }, [year, validYear]);
 
   // Auto-scroll output
   useEffect(() => {

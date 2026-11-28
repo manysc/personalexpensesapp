@@ -54,17 +54,21 @@ export default function ActionList({ include }: { include?: (item: ActionItem) =
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
   const [failedIds, setFailedIds] = useState<Set<number>>(new Set());
 
-  const refresh = useCallback(async () => {
-    try {
-      const res = await fetch("/api/expenses/action-items");
-      if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
-      setItems((await res.json()) as ActionItem[]);
-    } catch {
-      // Keep showing what we have.
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  // State changes only when the response arrives, so the mount effect can call it directly.
+  const refresh = useCallback(
+    () =>
+      fetch("/api/expenses/action-items")
+        .then((res) => {
+          if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
+          return res.json() as Promise<ActionItem[]>;
+        })
+        .then((json) => setItems(json))
+        .catch(() => {
+          // Keep showing what we have.
+        })
+        .finally(() => setLoading(false)),
+    []
+  );
 
   useEffect(() => {
     refresh();

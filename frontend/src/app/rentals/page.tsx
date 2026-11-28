@@ -19,9 +19,8 @@ export default function RentalPropertiesPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
-  function loadProperties() {
-    setLoading(true);
-    setError(null);
+  // State changes only when the response arrives, so the mount effect can call it directly.
+  function fetchProperties() {
     fetch("/api/rental-properties")
       .then((res) => {
         if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
@@ -37,8 +36,14 @@ export default function RentalPropertiesPage() {
       });
   }
 
+  function loadProperties() {
+    setLoading(true);
+    setError(null);
+    fetchProperties();
+  }
+
   useEffect(() => {
-    loadProperties();
+    fetchProperties();
   }, []);
 
   function openCreate() {

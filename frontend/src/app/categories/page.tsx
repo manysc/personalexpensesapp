@@ -20,9 +20,8 @@ export default function CategoriesPage() {
   const [seeding, setSeeding] = useState(false);
   const [seedResult, setSeedResult] = useState<string | null>(null);
 
-  function loadCategories() {
-    setLoading(true);
-    setError(null);
+  // State changes only when the response arrives, so the mount effect can call it directly.
+  function fetchCategories() {
     fetch("/api/categories")
       .then((res) => {
         if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
@@ -38,8 +37,14 @@ export default function CategoriesPage() {
       });
   }
 
+  function loadCategories() {
+    setLoading(true);
+    setError(null);
+    fetchCategories();
+  }
+
   useEffect(() => {
-    loadCategories();
+    fetchCategories();
   }, []);
 
   function openCreate() {

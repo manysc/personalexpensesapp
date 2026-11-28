@@ -32,9 +32,8 @@ export default function VehiclesPage() {
   const [serviceFormError, setServiceFormError] = useState<string | null>(null);
   const [confirmDeleteService, setConfirmDeleteService] = useState<{ vehicleId: number; serviceId: number } | null>(null);
 
-  function loadVehicles() {
-    setLoading(true);
-    setError(null);
+  // State changes only when the response arrives, so the mount effect can call it directly.
+  function fetchVehicles() {
     fetch("/api/vehicles")
       .then((res) => {
         if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
@@ -66,8 +65,14 @@ export default function VehiclesPage() {
       });
   }
 
+  function loadVehicles() {
+    setLoading(true);
+    setError(null);
+    fetchVehicles();
+  }
+
   useEffect(() => {
-    loadVehicles();
+    fetchVehicles();
   }, []);
 
   function toggleServices(vehicleId: number) {

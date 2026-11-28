@@ -100,8 +100,6 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
   const business = scope === "business";
 
   const [data, setData] = useState<SummaryItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [appliedFrom, setAppliedFrom] = useState("");
@@ -109,9 +107,18 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedProperties, setSelectedProperties] = useState<string[]>([]);
   const [comments, setComments] = useState<CommentedExpense[]>([]);
-  const [commentsLoading, setCommentsLoading] = useState(true);
   const [propertyData, setPropertyData] = useState<PropertySummaryItem[]>([]);
-  const [propertyLoading, setPropertyLoading] = useState(business);
+
+  // Each fetch records the date range it finished for; a section is loading while that
+  // isn't the applied range.
+  const rangeKey = `${appliedFrom}|${appliedTo}`;
+  const [summarySettled, setSummarySettled] = useState<{ key: string; error: string | null } | null>(null);
+  const [commentsKey, setCommentsKey] = useState<string | null>(null);
+  const [propertyKey, setPropertyKey] = useState<string | null>(null);
+  const loading = summarySettled?.key !== rangeKey;
+  const error = loading ? null : summarySettled.error;
+  const commentsLoading = commentsKey !== rangeKey;
+  const propertyLoading = business && propertyKey !== rangeKey;
 
   // All categories available from the full (scoped) data set
   const allCategories = Array.from(new Set(data.map((d) => d.category))).sort();
@@ -127,8 +134,7 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError(null);
+    const key = `${appliedFrom}|${appliedTo}`;
 
     const params = new URLSearchParams();
     if (appliedFrom) params.set("date_from", appliedFrom);
@@ -144,17 +150,15 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
           setData(json.filter((d) => isBusiness(d.category, d.property != null) === business));
           setSelectedCategories([]);
           setSelectedProperties([]);
-          setLoading(false);
+          setSummarySettled({ key, error: null });
         }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to load summary");
-          setLoading(false);
+          setSummarySettled({ key, error: err instanceof Error ? err.message : "Failed to load summary" });
         }
       });
 
-    setCommentsLoading(true);
     fetch(`/api/expenses/comments?${params.toString()}`)
       .then((res) => {
         if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
@@ -163,20 +167,19 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
       .then((json) => {
         if (!cancelled) {
           setComments(json.filter((c) => isBusiness(c.category, c.property_id != null) === business));
-          setCommentsLoading(false);
+          setCommentsKey(key);
         }
       })
-      .catch(() => { if (!cancelled) setCommentsLoading(false); });
+      .catch(() => { if (!cancelled) setCommentsKey(key); });
 
     if (business) {
-      setPropertyLoading(true);
       fetch(`/api/expenses/property-summary?${params.toString()}`)
         .then((res) => {
           if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
           return res.json() as Promise<PropertySummaryItem[]>;
         })
-        .then((json) => { if (!cancelled) { setPropertyData(json); setPropertyLoading(false); } })
-        .catch(() => { if (!cancelled) setPropertyLoading(false); });
+        .then((json) => { if (!cancelled) { setPropertyData(json); setPropertyKey(key); } })
+        .catch(() => { if (!cancelled) setPropertyKey(key); });
     }
 
     return () => { cancelled = true; };

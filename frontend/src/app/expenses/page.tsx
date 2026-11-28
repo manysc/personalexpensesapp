@@ -42,14 +42,32 @@ function ExpensesPageContent() {
     useState<ExpenseFilters>(filtersFromUrl);
   const [page, setPage] = useState(pageFromUrl);
   const [data, setData] = useState<ExpenseListResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // The last request that finished, and its error. While it isn't the current request
+  // (filters, page or reloadKey changed), the list is loading and the old rows stay visible.
+  const [settled, setSettled] = useState<{ key: string; error: string | null } | null>(null);
   const [propertyMap, setPropertyMap] = useState<Record<number, string>>({});
   const [vehicleMap, setVehicleMap] = useState<Record<number, string>>({});
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [reloadKey, setReloadKey] = useState(0);
   const [exporting, setExporting] = useState(false);
+
+  const params = new URLSearchParams();
+  if (appliedFilters.bank) params.set("bank", appliedFilters.bank);
+  if (appliedFilters.category) params.set("category", appliedFilters.category);
+  if (appliedFilters.date_from) params.set("date_from", appliedFilters.date_from);
+  if (appliedFilters.date_to) params.set("date_to", appliedFilters.date_to);
+  if (appliedFilters.description) params.set("description", appliedFilters.description);
+  if (appliedFilters.comments) params.set("comments", appliedFilters.comments);
+  if (appliedFilters.property_id) params.set("property_id", appliedFilters.property_id);
+  if (appliedFilters.vehicle_id) params.set("vehicle_id", appliedFilters.vehicle_id);
+  if (appliedFilters.overridden_only) params.set("overridden_only", "true");
+  params.set("limit", String(PAGE_SIZE));
+  params.set("offset", String(page * PAGE_SIZE));
+  const query = params.toString();
+  const requestKey = `${query}#${reloadKey}`;
+  const loading = settled?.key !== requestKey;
+  const error = loading ? null : settled.error;
 
   // Restore scroll position when returning from an expense detail page
   useEffect(() => {
@@ -84,23 +102,8 @@ function ExpensesPageContent() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError(null);
 
-    const params = new URLSearchParams();
-    if (appliedFilters.bank) params.set("bank", appliedFilters.bank);
-    if (appliedFilters.category) params.set("category", appliedFilters.category);
-    if (appliedFilters.date_from) params.set("date_from", appliedFilters.date_from);
-    if (appliedFilters.date_to) params.set("date_to", appliedFilters.date_to);
-    if (appliedFilters.description) params.set("description", appliedFilters.description);
-    if (appliedFilters.comments) params.set("comments", appliedFilters.comments);
-    if (appliedFilters.property_id) params.set("property_id", appliedFilters.property_id);
-    if (appliedFilters.vehicle_id) params.set("vehicle_id", appliedFilters.vehicle_id);
-    if (appliedFilters.overridden_only) params.set("overridden_only", "true");
-    params.set("limit", String(PAGE_SIZE));
-    params.set("offset", String(page * PAGE_SIZE));
-
-    fetch(`/api/expenses?${params.toString()}`)
+    fetch(`/api/expenses?${query}`)
       .then((res) => {
         if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
         return res.json() as Promise<ExpenseListResponse>;
@@ -108,22 +111,22 @@ function ExpensesPageContent() {
       .then((json) => {
         if (!cancelled) {
           setData(json);
-          setLoading(false);
+          setSettled({ key: requestKey, error: null });
         }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(
-            err instanceof Error ? err.message : "Failed to load expenses"
-          );
-          setLoading(false);
+          setSettled({
+            key: requestKey,
+            error: err instanceof Error ? err.message : "Failed to load expenses",
+          });
         }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [appliedFilters, page, reloadKey]);
+  }, [query, requestKey]);
 
   const pushUrl = useCallback(
     (filters: ExpenseFilters, p: number) => {
