@@ -17,7 +17,7 @@ $env:S3_ENDPOINT_URL = "http://localhost:8333"   # s3.json points at the in-netw
 uv run python -m personal_expenses_app.serve   # uvicorn --reload on http://localhost:8000; backs up Postgres + SeaweedFS when it stops
 ```
 
-Requires `.env` (`DATABASE_URL`, see `.env.example`) and `s3.json` (copy `s3.json.example`); both are gitignored. The backend runs on the host: `docker-compose.yml` references a `Dockerfile.backend` that does not exist, so don't `docker compose up` the `backend`/`frontend` services without adding it.
+Requires `.env` (`DATABASE_URL`, see `.env.example`) and `s3.json` (copy `s3.json.example`); both are gitignored. Database URLs use `127.0.0.1`, not `localhost`: compose publishes Postgres on IPv4 only, and psycopg 3 (SQLAlchemy 2.1's default `postgresql://` driver) tries `::1` first and hangs there on Windows. The backend runs on the host: `docker-compose.yml` references a `Dockerfile.backend` that does not exist, so don't `docker compose up` the `backend`/`frontend` services without adding it.
 
 Tests (pytest is not a declared dependency):
 
@@ -26,7 +26,7 @@ uv run --with pytest pytest tests
 uv run --with pytest pytest tests/test_rule_based_expense_categorizer.py::test_custom_categories_override_defaults
 ```
 
-`tests/test_expense_db_persistence.py` is skipped unless `TEST_DATABASE_URL` points at a Postgres ≥15 where tests may create throwaway databases, e.g. `postgresql://postgres:<password>@localhost:5432/postgres` for the docker-compose one.
+`tests/test_expense_db_persistence.py` is skipped unless `TEST_DATABASE_URL` points at a Postgres ≥15 where tests may create throwaway databases, e.g. `postgresql://postgres:<password>@127.0.0.1:5432/postgres` for the docker-compose one.
 
 Frontend (`frontend/`, Next.js 15 / React 19 / Tailwind; no test suite):
 

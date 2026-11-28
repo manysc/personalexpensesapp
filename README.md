@@ -30,7 +30,7 @@ cp seaweedfs/identities.json.example seaweedfs/identities.json   # same keys as 
 ```
 
 All three are gitignored. In `.env`, choose `POSTGRES_PASSWORD` and `PGADMIN_DEFAULT_PASSWORD` (Docker Compose reads them from there) and use the same Postgres password in
-`DATABASE_URL=postgresql://postgres:<POSTGRES_PASSWORD>@localhost:5432/expensesassistant`.
+`DATABASE_URL=postgresql://postgres:<POSTGRES_PASSWORD>@127.0.0.1:5432/expensesassistant`.
 The keys in `s3.json` and `seaweedfs/identities.json` must match.
 
 ### 2. Start Postgres and SeaweedFS

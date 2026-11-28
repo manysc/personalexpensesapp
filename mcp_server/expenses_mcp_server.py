@@ -2,8 +2,8 @@
 # requires-python = ">=3.11"
 # dependencies = [
 #     "mcp>=2.3,<3",
-#     "httpx>=0.27",
-#     "psutil>=6",
+#     "httpx>=0.29",
+#     "psutil>=7",
 # ]
 # ///
 """MCP server for the Personal Expenses app.

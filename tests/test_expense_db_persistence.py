@@ -1,7 +1,7 @@
 """ExpenseDbPersistence against a real PostgreSQL (15 or newer, for NULLS NOT DISTINCT).
 
 Skipped unless TEST_DATABASE_URL points at a server where the user may create databases,
-e.g. the docker-compose one: ``postgresql://postgres:<password>@localhost:5432/postgres``.
+e.g. the docker-compose one: ``postgresql://postgres:<password>@127.0.0.1:5432/postgres``.
 Each test runs in a throwaway database.
 """
 
