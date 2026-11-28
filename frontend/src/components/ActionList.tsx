@@ -46,8 +46,10 @@ const ACTIONS: Partial<Record<ActionItem["type"], Action[]>> = {
 
 const DEFAULT_ACTIONS: Action[] = [{ label: "Resolve", title: "Mark as done", run: resolve }];
 
-export default function ActionList() {
-  const [items, setItems] = useState<ActionItem[]>([]);
+// `include` limits the list to the items one page is about (e.g. only unpaid rent on Business).
+export default function ActionList({ include }: { include?: (item: ActionItem) => boolean } = {}) {
+  const [allItems, setItems] = useState<ActionItem[]>([]);
+  const items = include ? allItems.filter(include) : allItems;
   const [loading, setLoading] = useState(true);
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
   const [failedIds, setFailedIds] = useState<Set<number>>(new Set());

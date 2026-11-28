@@ -596,6 +596,7 @@ class CommentedExpense(BaseModel):
     comments: str
     debit: Optional[float] = None
     credit: Optional[float] = None
+    property_id: Optional[int] = None
 
 
 @app.get("/expenses/comments", response_model=list[CommentedExpense])
@@ -632,6 +633,7 @@ def expenses_comments(
             comments=r.comments,
             debit=_safe(r.debit),
             credit=_safe(r.credit),
+            property_id=r.property_id,
         )
         for r in rows
     ]

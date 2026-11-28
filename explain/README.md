@@ -20,7 +20,7 @@ Imports monthly statements, categorizes transactions, and tracks expenses, recei
 - `main.py` → the legacy ML CLI.
 
 **Frontend: `frontend/src/`**
-- `app/*/page.tsx` → pages: `/` (Dashboard), `/expenses`, `/expenses/[id]`, `/categories`, `/charts`, `/import`, `/rentals`, `/vehicles`.
+- `app/*/page.tsx` → pages: `/` (Home dashboard: personal spending), `/business` (Business dashboard: rental properties, i.e. property-linked rows plus all `Real State`; both are `components/SpendingDashboard.tsx` with a `scope`), `/expenses`, `/expenses/[id]`, `/categories`, `/charts`, `/import`, `/rentals`, `/vehicles`.
 - `app/api/**/route.ts` → server-side proxies to FastAPI through `API_URL`.
 - `app/api/chat/route.ts` → builds context from backend data and streams the reply from Ollama.
 - `components/*` → `ExpensesTable`, `FilterBar`, `BulkEditBar`, `CategoryEditor`, `ChatWidget`, `ActionList`, `RentalPropertyEditor`, `AddExpenseModal`, and others.
