@@ -462,9 +462,9 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
               data={rows}
               margin={{ top: 8, right: 24, left: 16, bottom: 80 }}
               style={{ cursor: "pointer" }}
-              onClick={(chartData: { activeLabel?: string }) => {
-                if (!chartData?.activeLabel) return;
-                const month = chartData.activeLabel;
+              onClick={(chartData) => {
+                if (chartData?.activeLabel == null) return;
+                const month = String(chartData.activeLabel);
                 const [year, mon] = month.split("-").map(Number);
                 const firstDay = `${month}-01`;
                 const lastDay = new Date(year, mon, 0).toISOString().split("T")[0];
@@ -489,10 +489,7 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
                 tick={{ fontSize: 12 }}
               />
               <Tooltip
-                formatter={(value: number, name: string) => [
-                  `$${value.toFixed(2)}`,
-                  name,
-                ]}
+                formatter={(value, name) => [`$${Number(value ?? 0).toFixed(2)}`, String(name)]}
               />
               <Legend verticalAlign="bottom" wrapperStyle={{ paddingTop: 16 }} />
               {categories.map((cat) => {
@@ -600,7 +597,7 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
                   tick={{ fontSize: 12 }}
                 />
                 <Tooltip
-                  formatter={(value: number, name: string) => [`$${value.toFixed(2)}`, name]}
+                  formatter={(value, name) => [`$${Number(value ?? 0).toFixed(2)}`, String(name)]}
                 />
                 <Legend verticalAlign="bottom" wrapperStyle={{ paddingTop: 16 }} />
                 {propertyNames.map((prop, i) => (
