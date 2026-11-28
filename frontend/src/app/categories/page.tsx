@@ -180,7 +180,7 @@ export default function CategoriesPage() {
           No categories yet. Click &ldquo;Seed from rules&rdquo; to import the built-in categories, or &ldquo;Add Category&rdquo; to create one manually.
         </div>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+        <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs">
           <table className="min-w-full divide-y divide-gray-200 text-sm">
             <thead className="bg-gray-50">
               <tr>
@@ -198,7 +198,7 @@ export default function CategoriesPage() {
                       {cat.keywords.map((kw) => (
                         <span
                           key={kw}
-                          className="inline-block rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700"
+                          className="inline-block rounded-sm bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700"
                         >
                           {kw}
                         </span>
@@ -211,13 +211,13 @@ export default function CategoriesPage() {
                   <td className="px-4 py-3 text-right space-x-2">
                     <button
                       onClick={() => openEdit(cat)}
-                      className="rounded px-3 py-1 text-xs font-medium text-blue-600 border border-blue-200 hover:bg-blue-50 transition-colors"
+                      className="rounded-sm px-3 py-1 text-xs font-medium text-blue-600 border border-blue-200 hover:bg-blue-50 transition-colors"
                     >
                       Edit
                     </button>
                     <button
                       onClick={() => setConfirmDeleteId(cat.id)}
-                      className="rounded px-3 py-1 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition-colors"
+                      className="rounded-sm px-3 py-1 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition-colors"
                     >
                       Delete
                     </button>
@@ -250,7 +250,7 @@ export default function CategoriesPage() {
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                   placeholder="e.g. Groceries"
                   disabled={saving}
                   autoFocus
@@ -265,7 +265,7 @@ export default function CategoriesPage() {
                   value={form.keywords}
                   onChange={(e) => setForm((f) => ({ ...f, keywords: e.target.value }))}
                   rows={10}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm font-mono focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm font-mono focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                   placeholder={"WALMART\nHEB\nGROCERY"}
                   disabled={saving}
                 />

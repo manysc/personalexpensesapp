@@ -319,14 +319,14 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
       )}
 
       {/* Filter bar */}
-      <div className="print:hidden flex flex-wrap items-end gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+      <div className="print:hidden flex flex-wrap items-end gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-xs">
         <div className="flex flex-col gap-1">
           <label className="text-xs font-medium text-gray-600">From</label>
           <input
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
-            className="rounded border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+            className="rounded-sm border border-gray-300 px-2 py-1 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-400"
           />
         </div>
         <div className="flex flex-col gap-1">
@@ -335,24 +335,24 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
-            className="rounded border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+            className="rounded-sm border border-gray-300 px-2 py-1 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-400"
           />
         </div>
         <button
           onClick={handleApply}
-          className="rounded bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-400"
+          className="rounded-sm bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-700 focus:outline-hidden focus:ring-2 focus:ring-blue-400"
         >
           Apply
         </button>
         <button
           onClick={handleReset}
-          className="rounded border border-gray-300 px-4 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-300"
+          className="rounded-sm border border-gray-300 px-4 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-hidden focus:ring-2 focus:ring-gray-300"
         >
           Reset
         </button>
         <button
           onClick={() => window.print()}
-          className="rounded border border-gray-300 px-4 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-300 ml-auto flex items-center gap-1.5"
+          className="rounded-sm border border-gray-300 px-4 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-hidden focus:ring-2 focus:ring-gray-300 ml-auto flex items-center gap-1.5"
         >
           <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" />
@@ -363,7 +363,7 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
 
       {/* Category filter */}
       {allCategories.length > 0 && (
-        <div className="print:hidden rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+        <div className="print:hidden rounded-lg border border-gray-200 bg-white p-4 shadow-xs">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-medium text-gray-600">
               Filter categories
@@ -404,7 +404,7 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
 
       {/* Property filter (Business only) */}
       {showPropertyFilter && (
-        <div className="print:hidden rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+        <div className="print:hidden rounded-lg border border-gray-200 bg-white p-4 shadow-xs">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-medium text-gray-600">
               Filter by property
@@ -455,7 +455,7 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
       ) : rows.length === 0 ? (
         <div className="flex justify-center py-16 text-sm text-gray-500">No data available.</div>
       ) : (
-        <div className="break-inside-avoid rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
+        <div className="break-inside-avoid rounded-lg border border-gray-200 bg-white p-6 shadow-xs">
           <p className="mb-3 text-xs text-gray-400 print:hidden">Click a bar to filter by that month</p>
           <ResponsiveContainer width="100%" height={480}>
             <BarChart
@@ -510,7 +510,7 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
 
       {/* Summary table */}
       {!loading && tableMonths.length > 0 && (
-        <div className="break-inside-avoid rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden">
+        <div className="break-inside-avoid rounded-lg border border-gray-200 bg-white shadow-xs overflow-hidden">
           <h2 className="px-6 pt-5 pb-3 text-base font-semibold text-gray-800">Monthly Summary</h2>
           <div className="overflow-x-auto">
             <table className="min-w-full text-xs">
@@ -573,7 +573,7 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
 
       {/* Property chart (Business only) */}
       {business && (
-        <div className="break-inside-avoid rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
+        <div className="break-inside-avoid rounded-lg border border-gray-200 bg-white p-6 shadow-xs">
           <h2 className="mb-4 text-base font-semibold text-gray-800">Expenses by Property</h2>
           {propertyLoading ? (
             <div className="flex justify-center py-10 text-sm text-gray-500">Loading…</div>
@@ -616,7 +616,7 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
 
       {/* Property summary table (Business only) */}
       {business && !propertyLoading && propTableMonths.length > 0 && (
-        <div className="break-inside-avoid rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden">
+        <div className="break-inside-avoid rounded-lg border border-gray-200 bg-white shadow-xs overflow-hidden">
           <h2 className="px-6 pt-5 pb-3 text-base font-semibold text-gray-800">Monthly Property Summary</h2>
           <div className="overflow-x-auto">
             <table className="min-w-full text-xs">
@@ -675,7 +675,7 @@ export default function SpendingDashboard({ title, scope }: { title: string; sco
       )}
 
       {/* Comments section */}
-      <div className="break-inside-avoid rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
+      <div className="break-inside-avoid rounded-lg border border-gray-200 bg-white p-6 shadow-xs">
         <h2 className="mb-4 text-base font-semibold text-gray-800">Expense Comments</h2>
         {commentsLoading ? (
           <p className="text-sm text-gray-500">Loading…</p>

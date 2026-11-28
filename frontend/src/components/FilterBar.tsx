@@ -23,7 +23,7 @@ const EMPTY: ExpenseFilters = {
 };
 
 const inputClass =
-  "w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500";
+  "w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500";
 
 const monthOf = (dateStr: string): string => (dateStr ? dateStr.slice(0, 7) : "");
 
@@ -95,7 +95,7 @@ export default function FilterBar({ onApply, initialValues, onExportPdf, exporti
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm"
+      className="rounded-lg border border-gray-200 bg-white p-4 shadow-xs"
     >
       <div className="space-y-5">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -251,7 +251,7 @@ export default function FilterBar({ onApply, initialValues, onExportPdf, exporti
               onChange={(e) =>
                 setDraft((prev) => ({ ...prev, overridden_only: e.target.checked }))
               }
-              className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+              className="h-4 w-4 rounded-sm border-gray-300 text-blue-600 focus:ring-blue-500"
             />
             <label htmlFor="overridden_only" className="text-sm text-gray-700">
               Manually edited only
@@ -273,7 +273,7 @@ export default function FilterBar({ onApply, initialValues, onExportPdf, exporti
             type="button"
             onClick={onExportPdf}
             disabled={exporting}
-            className="flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
           >
             {exporting ? (
               <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
@@ -290,7 +290,7 @@ export default function FilterBar({ onApply, initialValues, onExportPdf, exporti
         )}
         <button
           type="submit"
-          className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+          className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
         >
           Apply Filters
         </button>

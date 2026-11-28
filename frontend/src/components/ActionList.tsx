@@ -100,7 +100,7 @@ export default function ActionList({ include }: { include?: (item: ActionItem) =
   if (loading || items.length === 0) return null;
 
   return (
-    <div className="print:hidden rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+    <div className="print:hidden rounded-lg border border-gray-200 bg-white p-4 shadow-xs">
       <h2 className="mb-3 text-sm font-semibold text-gray-800">
         Action Items
         <span className="ml-2 text-xs font-normal text-gray-400">({items.length})</span>
@@ -135,7 +135,7 @@ export default function ActionList({ include }: { include?: (item: ActionItem) =
                   title={action.title}
                   onClick={() => handleAction(item.id, action)}
                   disabled={busyIds.has(item.id)}
-                  className="rounded border border-current px-2 py-1 text-xs font-medium hover:bg-white/50 disabled:opacity-50"
+                  className="rounded-sm border border-current px-2 py-1 text-xs font-medium hover:bg-white/50 disabled:opacity-50"
                 >
                   {action.label}
                 </button>

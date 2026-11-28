@@ -12,7 +12,7 @@ interface Props {
 const BANKS = ["banamex", "cash", "chase", "citi", "wellsfargo"];
 
 const inputClass =
-  "w-full rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50";
+  "w-full rounded-sm border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500 disabled:opacity-50";
 
 export default function AddExpenseModal({ onClose, onSuccess }: Props) {
   const [date, setDate] = useState("");
@@ -127,7 +127,7 @@ export default function AddExpenseModal({ onClose, onSuccess }: Props) {
           <button
             onClick={onClose}
             aria-label="Close"
-            className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+            className="rounded-sm p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
           >
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5">
               <path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" />
@@ -272,10 +272,10 @@ export default function AddExpenseModal({ onClose, onSuccess }: Props) {
             <div className="col-span-2 flex flex-col gap-1">
               <label className="text-xs font-medium text-gray-500">Receipt (optional)</label>
               {receiptFile ? (
-                <div className="flex items-center gap-3 rounded border border-gray-200 bg-gray-50 px-3 py-2">
+                <div className="flex items-center gap-3 rounded-sm border border-gray-200 bg-gray-50 px-3 py-2">
                   {receiptPreview ? (
                     // A blob: URL of the picked file; next/image serves it as-is, without the optimizer.
-                    <Image src={receiptPreview} alt="preview" width={40} height={40} className="h-10 w-10 rounded object-cover shrink-0" />
+                    <Image src={receiptPreview} alt="preview" width={40} height={40} className="h-10 w-10 rounded-sm object-cover shrink-0" />
                   ) : (
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="h-8 w-8 shrink-0 text-gray-400" aria-hidden="true">
                       <path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h6.879a1.5 1.5 0 0 1 1.06.44l2.122 2.12a1.5 1.5 0 0 1 .439 1.061V12.5A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5v-9Z" />
@@ -299,7 +299,7 @@ export default function AddExpenseModal({ onClose, onSuccess }: Props) {
                     onClick={handleReceiptClear}
                     disabled={saving}
                     aria-label="Remove receipt"
-                    className="shrink-0 rounded p-0.5 text-gray-400 hover:bg-gray-200 hover:text-gray-600 disabled:opacity-50"
+                    className="shrink-0 rounded-sm p-0.5 text-gray-400 hover:bg-gray-200 hover:text-gray-600 disabled:opacity-50"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
                       <path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" />
@@ -307,7 +307,7 @@ export default function AddExpenseModal({ onClose, onSuccess }: Props) {
                   </button>
                 </div>
               ) : (
-                <label className="flex cursor-pointer items-center gap-2 rounded border border-dashed border-gray-300 px-3 py-2 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600">
+                <label className="flex cursor-pointer items-center gap-2 rounded-sm border border-dashed border-gray-300 px-3 py-2 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600">
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="h-4 w-4 shrink-0" aria-hidden="true">
                     <path d="M8.75 3.75a.75.75 0 0 0-1.5 0v3.5h-3.5a.75.75 0 0 0 0 1.5h3.5v3.5a.75.75 0 0 0 1.5 0v-3.5h3.5a.75.75 0 0 0 0-1.5h-3.5v-3.5Z" />
                   </svg>
@@ -330,14 +330,14 @@ export default function AddExpenseModal({ onClose, onSuccess }: Props) {
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="rounded border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+              className="rounded-sm border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              className="rounded-sm bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
             >
               {saving ? "Saving…" : "Add expense"}
             </button>

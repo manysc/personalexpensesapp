@@ -11,7 +11,7 @@ interface Props {
 }
 
 const inputClass =
-  "w-full rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50";
+  "w-full rounded-sm border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500 disabled:opacity-50";
 
 const MONTH_LABELS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -264,7 +264,7 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
             <button
               onClick={() => setShowAddModal(true)}
               disabled={editing || deleting}
-              className="rounded border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+              className="rounded-sm border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
             >
               Add expense
             </button>
@@ -272,7 +272,7 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
               <button
                 onClick={handleEdit}
                 disabled={deleting}
-                className="rounded border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+                className="rounded-sm border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
               >
                 Edit
               </button>
@@ -281,7 +281,7 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
               <button
                 onClick={handleDelete}
                 disabled={deleting}
-                className="rounded border border-red-300 px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+                className="rounded-sm border border-red-300 px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
               >
                 {deleting ? "Deleting…" : "Delete"}
               </button>
@@ -295,7 +295,7 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
         {staticFields.map(({ label, value }) => (
           <div key={label} className="px-6 py-4 grid grid-cols-3 gap-4">
             <dt className="text-sm font-medium text-gray-500">{label}</dt>
-            <dd className="text-sm text-gray-900 col-span-2 break-words">{value}</dd>
+            <dd className="text-sm text-gray-900 col-span-2 wrap-break-word">{value}</dd>
           </div>
         ))}
 
@@ -559,14 +559,14 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
           <button
             onClick={handleCancel}
             disabled={saving}
-            className="rounded border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+            className="rounded-sm border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             onClick={handleSave}
             disabled={saving}
-            className="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            className="rounded-sm bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
             {saving ? "Saving…" : "Save changes"}
           </button>

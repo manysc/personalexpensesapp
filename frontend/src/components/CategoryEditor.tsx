@@ -9,7 +9,7 @@ interface Props {
 }
 
 const selectClass =
-  "rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50";
+  "rounded-sm border border-gray-300 px-2 py-1 text-sm focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500 disabled:opacity-50";
 
 export default function CategoryEditor({ expense, onSaved }: Props) {
   const [category, setCategory] = useState(expense.category ?? "");
@@ -78,14 +78,14 @@ export default function CategoryEditor({ expense, onSaved }: Props) {
           <button
             onClick={handleSave}
             disabled={saving || !selected}
-            className="rounded bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            className="rounded-sm bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
             {saving ? "Saving…" : "Save"}
           </button>
           <button
             onClick={handleCancel}
             disabled={saving}
-            className="rounded border border-gray-300 px-3 py-1 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+            className="rounded-sm border border-gray-300 px-3 py-1 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
           >
             Cancel
           </button>
@@ -98,7 +98,7 @@ export default function CategoryEditor({ expense, onSaved }: Props) {
               setSelected(category);
               setEditing(true);
             }}
-            className="rounded border border-gray-300 px-2 py-0.5 text-xs text-gray-500 hover:bg-gray-50 hover:text-gray-700"
+            className="rounded-sm border border-gray-300 px-2 py-0.5 text-xs text-gray-500 hover:bg-gray-50 hover:text-gray-700"
           >
             Edit
           </button>

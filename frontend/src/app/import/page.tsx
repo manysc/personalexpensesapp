@@ -204,7 +204,7 @@ export default function ImportPage() {
           value={year}
           onChange={(e) => setYear(e.target.value)}
           disabled={busy}
-          className="border border-gray-300 rounded px-3 py-1.5 text-sm w-28 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-gray-100"
+          className="border border-gray-300 rounded-sm px-3 py-1.5 text-sm w-28 focus:outline-hidden focus:ring-2 focus:ring-blue-400 disabled:bg-gray-100"
         />
         {loadingFiles && (
           <span className="text-xs text-gray-400 animate-pulse">Loading statements…</span>
@@ -281,7 +281,7 @@ export default function ImportPage() {
                           checked={isSelected}
                           onChange={() => toggleMonth(key, month)}
                           disabled={busy}
-                          className="w-3 h-3 accent-blue-600 flex-shrink-0"
+                          className="w-3 h-3 accent-blue-600 shrink-0"
                         />
                         <span className="font-medium text-gray-700">{MONTH_LABELS[month]}</span>
                       </label>
@@ -366,7 +366,7 @@ export default function ImportPage() {
         <button
           onClick={handleRun}
           disabled={busy || !anySelected || !year.trim()}
-          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-sm font-medium px-5 py-2 rounded transition-colors"
+          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-sm font-medium px-5 py-2 rounded-sm transition-colors"
         >
           {running && (
             <svg className="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
@@ -380,7 +380,7 @@ export default function ImportPage() {
           onClick={handleCheck}
           disabled={busy || !/^\d{4}$/.test(year)}
           title="Compare every uploaded statement of the year with its printed totals and with the app"
-          className="border border-blue-600 text-blue-700 hover:bg-blue-50 disabled:border-gray-300 disabled:text-gray-400 disabled:cursor-not-allowed text-sm font-medium px-5 py-2 rounded transition-colors"
+          className="border border-blue-600 text-blue-700 hover:bg-blue-50 disabled:border-gray-300 disabled:text-gray-400 disabled:cursor-not-allowed text-sm font-medium px-5 py-2 rounded-sm transition-colors"
         >
           {checking ? "Checking…" : "Check statements"}
         </button>
@@ -412,7 +412,7 @@ export default function ImportPage() {
           </div>
           <pre
             ref={outputRef}
-            className={`text-xs font-mono p-4 rounded border overflow-auto max-h-[32rem] whitespace-pre-wrap break-words ${
+            className={`text-xs font-mono p-4 rounded border overflow-auto max-h-128 whitespace-pre-wrap wrap-break-word ${
               hasError
                 ? "border-red-300 bg-red-50 text-red-900"
                 : "border-gray-200 bg-gray-50 text-gray-800"

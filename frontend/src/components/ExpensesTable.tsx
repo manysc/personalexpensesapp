@@ -84,7 +84,7 @@ export default function ExpensesTable({
                     }}
                     onChange={toggleAll}
                     aria-label="Select all"
-                    className="h-4 w-4 rounded border-gray-300 text-blue-600 accent-blue-600"
+                    className="h-4 w-4 rounded-sm border-gray-300 text-blue-600 accent-blue-600"
                     onClick={(e) => e.stopPropagation()}
                   />
                 </th>
@@ -130,7 +130,7 @@ export default function ExpensesTable({
                         checked={isSelected}
                         onChange={() => {}}
                         aria-label={`Select expense ${expense.id}`}
-                        className="h-4 w-4 rounded border-gray-300 text-blue-600 accent-blue-600"
+                        className="h-4 w-4 rounded-sm border-gray-300 text-blue-600 accent-blue-600"
                       />
                     </td>
                   )}

@@ -19,7 +19,7 @@ const FIELD_LABELS: Record<Field, string> = {
 };
 
 const selectClass =
-  "rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50";
+  "rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500 disabled:opacity-50";
 
 export default function BulkEditBar({ selectedIds, onClear, onApplied }: Props) {
   const [field, setField] = useState<Field>("category");
@@ -78,7 +78,7 @@ export default function BulkEditBar({ selectedIds, onClear, onApplied }: Props) 
   if (selectedIds.size === 0) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm shadow-sm">
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm shadow-xs">
       <span className="font-medium text-blue-800">
         {selectedIds.size} selected
       </span>

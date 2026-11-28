@@ -168,7 +168,7 @@ export default function RentalPropertiesPage() {
           No rental properties yet. Click &ldquo;Add Property&rdquo; to create one.
         </div>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+        <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs">
           <table className="min-w-full divide-y divide-gray-200 text-sm">
             <thead className="bg-gray-50">
               <tr>
@@ -191,13 +191,13 @@ export default function RentalPropertiesPage() {
                   <td className="px-4 py-3 text-right space-x-2">
                     <button
                       onClick={() => openEdit(prop)}
-                      className="rounded px-3 py-1 text-xs font-medium text-blue-600 border border-blue-200 hover:bg-blue-50 transition-colors"
+                      className="rounded-sm px-3 py-1 text-xs font-medium text-blue-600 border border-blue-200 hover:bg-blue-50 transition-colors"
                     >
                       Edit
                     </button>
                     <button
                       onClick={() => setConfirmDeleteId(prop.id)}
-                      className="rounded px-3 py-1 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition-colors"
+                      className="rounded-sm px-3 py-1 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition-colors"
                     >
                       Delete
                     </button>
@@ -230,7 +230,7 @@ export default function RentalPropertiesPage() {
                   type="text"
                   value={form.alias}
                   onChange={(e) => setForm({ ...form, alias: e.target.value })}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   placeholder="e.g. Downtown Apt"
                 />
               </div>
@@ -242,7 +242,7 @@ export default function RentalPropertiesPage() {
                   type="text"
                   value={form.address}
                   onChange={(e) => setForm({ ...form, address: e.target.value })}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   placeholder="e.g. 123 Main St, City, State"
                 />
               </div>
@@ -256,7 +256,7 @@ export default function RentalPropertiesPage() {
                   onChange={(e) =>
                     setForm({ ...form, tenant: e.target.value || null })
                   }
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   placeholder="e.g. John Doe"
                 />
               </div>
@@ -270,7 +270,7 @@ export default function RentalPropertiesPage() {
                   onChange={(e) =>
                     setForm({ ...form, lease_renewal_date: e.target.value || null })
                   }
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <div>
@@ -285,7 +285,7 @@ export default function RentalPropertiesPage() {
                   onChange={(e) =>
                     setForm({ ...form, payment_day: e.target.value ? Number(e.target.value) : null })
                   }
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   placeholder="e.g. 1"
                 />
               </div>

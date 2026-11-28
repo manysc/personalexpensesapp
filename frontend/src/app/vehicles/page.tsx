@@ -278,7 +278,7 @@ export default function VehiclesPage() {
       ) : (
         <div className="space-y-3">
           {vehicles.map((vehicle) => (
-            <div key={vehicle.id} className="rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden">
+            <div key={vehicle.id} className="rounded-lg border border-gray-200 bg-white shadow-xs overflow-hidden">
               {/* Vehicle row */}
               <div className="flex items-center justify-between px-4 py-3">
                 <div className="flex items-center gap-6 min-w-0">
@@ -300,19 +300,19 @@ export default function VehiclesPage() {
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     onClick={() => toggleServices(vehicle.id)}
-                    className="rounded px-3 py-1 text-xs font-medium text-gray-600 border border-gray-200 hover:bg-gray-50 transition-colors"
+                    className="rounded-sm px-3 py-1 text-xs font-medium text-gray-600 border border-gray-200 hover:bg-gray-50 transition-colors"
                   >
                     {expandedVehicleId === vehicle.id ? "Hide Services" : "Services"}
                   </button>
                   <button
                     onClick={() => openEditVehicle(vehicle)}
-                    className="rounded px-3 py-1 text-xs font-medium text-blue-600 border border-blue-200 hover:bg-blue-50 transition-colors"
+                    className="rounded-sm px-3 py-1 text-xs font-medium text-blue-600 border border-blue-200 hover:bg-blue-50 transition-colors"
                   >
                     Edit
                   </button>
                   <button
                     onClick={() => setConfirmDeleteVehicleId(vehicle.id)}
-                    className="rounded px-3 py-1 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition-colors"
+                    className="rounded-sm px-3 py-1 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition-colors"
                   >
                     Delete
                   </button>
@@ -326,7 +326,7 @@ export default function VehiclesPage() {
                     <h3 className="text-sm font-semibold text-gray-700">Maintenance Services</h3>
                     <button
                       onClick={() => openCreateService(vehicle.id)}
-                      className="rounded px-3 py-1 text-xs font-medium text-blue-600 border border-blue-200 bg-white hover:bg-blue-50 transition-colors"
+                      className="rounded-sm px-3 py-1 text-xs font-medium text-blue-600 border border-blue-200 bg-white hover:bg-blue-50 transition-colors"
                     >
                       + Add Service
                     </button>
@@ -335,7 +335,7 @@ export default function VehiclesPage() {
                   {servicesLoading[vehicle.id] ? (
                     <div className="text-sm text-gray-400">Loading…</div>
                   ) : !services[vehicle.id] || services[vehicle.id].length === 0 ? (
-                    <div className="rounded border border-dashed border-gray-200 p-6 text-center text-xs text-gray-400">
+                    <div className="rounded-sm border border-dashed border-gray-200 p-6 text-center text-xs text-gray-400">
                       No maintenance records yet.
                     </div>
                   ) : (
@@ -360,13 +360,13 @@ export default function VehiclesPage() {
                               <td className="px-3 py-2 text-right space-x-2 whitespace-nowrap">
                                 <button
                                   onClick={() => openEditService(svc)}
-                                  className="rounded px-2 py-0.5 text-xs font-medium text-blue-600 border border-blue-200 hover:bg-blue-50 transition-colors"
+                                  className="rounded-sm px-2 py-0.5 text-xs font-medium text-blue-600 border border-blue-200 hover:bg-blue-50 transition-colors"
                                 >
                                   Edit
                                 </button>
                                 <button
                                   onClick={() => setConfirmDeleteService({ vehicleId: vehicle.id, serviceId: svc.id })}
-                                  className="rounded px-2 py-0.5 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition-colors"
+                                  className="rounded-sm px-2 py-0.5 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition-colors"
                                 >
                                   Delete
                                 </button>
@@ -405,7 +405,7 @@ export default function VehiclesPage() {
                   type="text"
                   value={vehicleForm.alias}
                   onChange={(e) => setVehicleForm({ ...vehicleForm, alias: e.target.value })}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   placeholder="e.g. My Car"
                 />
               </div>
@@ -418,7 +418,7 @@ export default function VehiclesPage() {
                     type="text"
                     value={vehicleForm.make}
                     onChange={(e) => setVehicleForm({ ...vehicleForm, make: e.target.value })}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                     placeholder="e.g. Toyota"
                   />
                 </div>
@@ -430,7 +430,7 @@ export default function VehiclesPage() {
                     type="text"
                     value={vehicleForm.model}
                     onChange={(e) => setVehicleForm({ ...vehicleForm, model: e.target.value })}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                     placeholder="e.g. Camry"
                   />
                 </div>
@@ -446,7 +446,7 @@ export default function VehiclesPage() {
                     max={2100}
                     value={vehicleForm.year}
                     onChange={(e) => setVehicleForm({ ...vehicleForm, year: Number(e.target.value) })}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                     placeholder="e.g. 2022"
                   />
                 </div>
@@ -460,7 +460,7 @@ export default function VehiclesPage() {
                     onChange={(e) =>
                       setVehicleForm({ ...vehicleForm, registration_due_date: e.target.value || null })
                     }
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
               </div>
@@ -506,7 +506,7 @@ export default function VehiclesPage() {
                   type="date"
                   value={serviceForm.date}
                   onChange={(e) => setServiceForm({ ...serviceForm, date: e.target.value })}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <div>
@@ -517,7 +517,7 @@ export default function VehiclesPage() {
                   type="text"
                   value={serviceForm.description}
                   onChange={(e) => setServiceForm({ ...serviceForm, description: e.target.value })}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   placeholder="e.g. Oil change, Tire rotation"
                 />
               </div>
@@ -532,7 +532,7 @@ export default function VehiclesPage() {
                   onChange={(e) =>
                     setServiceForm({ ...serviceForm, mileage: e.target.value ? Number(e.target.value) : null })
                   }
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   placeholder="e.g. 45000"
                 />
               </div>

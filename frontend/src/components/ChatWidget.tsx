@@ -169,7 +169,7 @@ export default function ChatWidget() {
                 className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
               >
                 <div
-                  className={`max-w-[85%] px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap break-words ${
+                  className={`max-w-[85%] px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap wrap-break-word ${
                     msg.role === "user"
                       ? "bg-blue-600 text-white rounded-br-sm"
                       : "bg-gray-100 text-gray-900 rounded-bl-sm"
@@ -201,7 +201,7 @@ export default function ChatWidget() {
               placeholder="Ask about your expenses…"
               rows={1}
               disabled={isLoading}
-              className="flex-1 resize-none border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
+              className="flex-1 resize-none border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
               style={{ maxHeight: "120px", overflowY: "auto" }}
             />
             <button
