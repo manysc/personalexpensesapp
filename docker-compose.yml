@@ -33,8 +33,12 @@ services:
       seaweedfs:
         condition: service_healthy
 
+  # Pinned to a major version (keep Dockerfile.pg-backup on the same one). Data
+  # lives in /var/lib/postgresql/<major>/docker, and a new major image refuses
+  # to start while an older major's data is there: upgrade with pg_dump, then
+  # move the old <major>/docker aside, start the new image, and pg_restore.
   postgres:
-    image: postgres:18
+    image: postgres:19
     container_name: postgres
     environment:
       POSTGRES_USER: postgres
