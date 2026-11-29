@@ -485,6 +485,59 @@ def test_citi_yearly_totals_end_the_transactions():
     assert rows(df) == [("2026-09-10", "CORNER DINER #12 TUCSON AZ", 11.50, None)]
 
 
+def test_citi_reads_credits_that_share_their_line_with_the_rewards_label():
+    pages = [
+        "Billing Period: 02/09/26-03/08/26\n"
+        "Payments -$0.00\nCredits -$20.00\nPurchases +$11.50\n"
+        "Cash advances +$0.00\nFees +$0.00\nInterest +$0.00",
+        "Payments, Credits and Adjustments\n"
+        "03/03 HARDWARE BARN #12 TUCSON AZ -$15.00 Earned this period +$61.68\n"
+        # A foreign credit: its dollar amount is on the exchange-rate line below.
+        "02/25 02/25 CASA EJEMPLO HERMOSILLO SOMX Earned this period ........ +$82.87\n"
+        "100.00- MEXICAN PESO -$5.00 Total Costco Cash Back Rewards Balance\n"
+        f"{CARDHOLDER_NAMES[0]}\n"
+        "Standard Purchases\n"
+        "02/10 02/11 CORNER DINER #12 TUCSON AZ $11.50",
+    ]
+
+    df, reconciliation = CitiFileLoader().read_statement("resources/citi/2026/citi-mar-2026.pdf", pages)
+
+    assert rows(df) == [
+        ("2026-02-10", "CORNER DINER #12 TUCSON AZ", 11.50, None),
+        ("2026-02-25", "CASA EJEMPLO HERMOSILLO SOMX", None, 5.00),
+        ("2026-03-03", "HARDWARE BARN #12 TUCSON AZ", None, 15.00),
+    ]
+    assert reconciliation.matches is True
+
+
+def test_citi_pairs_a_description_with_its_amount_printed_under_the_next_cardholder():
+    # The first purchase of the second cardholder's section is printed as a description
+    # among the first cardholder's lines, and its amount alone under the second's header.
+    pages = [
+        "Billing Period: 10/09/25-11/08/25\n"
+        "Payments -$0.00\nCredits -$0.00\nPurchases +$76.92\n"
+        "Cash advances +$0.00\nFees +$0.00\nInterest +$0.00",
+        f"{CARDHOLDER_NAMES[0]}\n"
+        "Standard Purchases\n"
+        "10/12 MERCADO EJEMPLO URES SON MX\n"
+        "10/09 FERRETERIA EJEMPLO URES SON MX\n"
+        "395.00 MEXICAN PESO $21.42",
+        f"{CARDHOLDER_NAMES[1]}\n"
+        "1,000.50 MEXICAN PESO $54.50\n"
+        "10/12 10/12 DOLLAR STOP #20 TUCSON AZ $1.00",
+    ]
+
+    df, reconciliation = CitiFileLoader().read_statement("resources/citi/2025/citi-nov-2025.pdf", pages)
+
+    assert rows(df) == [
+        # The exchange-rate line under a description belongs to it, not to the one above.
+        ("2025-10-09", "FERRETERIA EJEMPLO URES SON MX", 21.42, None),
+        ("2025-10-12", "MERCADO EJEMPLO URES SON MX", 54.50, None),
+        ("2025-10-12", "DOLLAR STOP #20 TUCSON AZ", 1.00, None),
+    ]
+    assert reconciliation.matches is True
+
+
 def test_citi_dates_december_purchases_on_a_january_statement_in_the_previous_year():
     pages = [
         "Billing Period: 12/09/25-01/08/26",

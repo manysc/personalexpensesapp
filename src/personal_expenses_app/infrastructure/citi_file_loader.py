@@ -84,6 +84,9 @@ _PENDING_DATE_PREFIX = re.compile(rf"^{_DATE}\s+(.*)")
 
 # Rewards-summary text that pdfplumber appends to transaction lines.
 _YEAR_TO_DATE_LABEL = re.compile(r"Year to Date\s*:\s*$", re.IGNORECASE)
+# "03/03 HARDWARE BARN #12 TUCSON AZ -$15.00 Earned this period +$61.68": the rewards
+# label shares the line of a transaction. On its own the label is noise (_NOISE_MARKERS).
+_EARNED_THIS_PERIOD_SUFFIX = re.compile(r"\s*Earned this period\b.*$")
 _REWARD_RATE_SUFFIX = re.compile(r"\s+\d%\s+on\s+.*?\+\$[\d,]+\.\d{2}.*$", re.IGNORECASE)
 _REWARDS_HEADER_SUFFIX = re.compile(r"\s+Costco\s+Cash\s+Back\s+Rewards$", re.IGNORECASE)
 _MERCHANT_BEFORE_REWARD_TEXT = re.compile(r"^([A-Z0-9][A-Z0-9\s\*\-]+?)(?:\s+\d+%\s+on\s+|\s+Total\s+Earned)")
@@ -225,6 +228,11 @@ class _StatementParser:
         self._in_payments_section = False
         # A description (sometimes with its date in front) still waiting for its amount.
         self._pending: Optional[str] = None
+        # Dated descriptions whose amount line is printed elsewhere, oldest first. Citi
+        # sometimes prints the first foreign purchase of a cardholder's section as a
+        # description among the previous cardholder's lines, and its amount alone under
+        # the section's header; see _read_foreign_amount.
+        self._orphans: list[str] = []
         self._skip_next_line = False
         self._in_charges_section = False
 
@@ -240,6 +248,8 @@ class _StatementParser:
         if self._skip_next_line:
             self._skip_next_line = False
             return
+        if _STARTS_WITH_DATE.match(stripped) and "Earned this period" in stripped:
+            stripped = line = self._lines[index] = _EARNED_THIS_PERIOD_SUFFIX.sub("", stripped)
         if _LODGING_FOLIO_METADATA.match(stripped):
             return
         if self._in_charges_section and self._read_charge(stripped):
@@ -278,6 +288,10 @@ class _StatementParser:
         match = _FOREIGN_AMOUNT.match(stripped)
         if not match:
             return False
+        if not self._pending and self._orphans:
+            # An amount with no description above it: the oldest description that is
+            # still missing its amount.
+            self._pending = self._orphans.pop(0)
         self._add_pending_with_date(parse_amount(match.group(1)), strip_reward_text=True)
         self._pending = None
         return True
@@ -385,8 +399,13 @@ class _StatementParser:
         if parsed is None:
             return
         if parsed.amount is None:
-            # The amount is further down (foreign currency); an earlier description wins.
+            # The amount is further down (foreign currency); an earlier description wins,
+            # unless both are dated merchant lines: then the earlier one's amount is printed
+            # elsewhere, and this line's amount follows it.
             if not self._pending:
+                self._pending = stripped
+            elif self._is_dated_merchant(self._pending) and self._is_dated_merchant(stripped):
+                self._orphans.append(self._pending)
                 self._pending = stripped
             return
 
@@ -420,6 +439,13 @@ class _StatementParser:
                 and not _STARTS_WITH_DATE.match(stripped)
             )
         )
+
+    @staticmethod
+    def _is_dated_merchant(text: str) -> bool:
+        """True for "MM/DD [MM/DD] MERCHANT ..." with no amount, e.g. "10/12 MERCADO EJEMPLO URES SON MX"."""
+        match = _PENDING_WITH_DATE.match(text)
+        rest = match.group(2).strip() if match else ""
+        return bool(rest) and not _DOLLAR_AMOUNT.search(rest) and not _is_only_reward_or_info_text(rest)
 
     def _foreign_amount_within(self, index: int, lookahead: int) -> bool:
         following = self._lines[index + 1 : index + 1 + lookahead]
