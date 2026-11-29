@@ -538,6 +538,40 @@ def test_citi_pairs_a_description_with_its_amount_printed_under_the_next_cardhol
     assert reconciliation.matches is True
 
 
+def test_citi_leaves_rewards_panel_text_out_of_descriptions():
+    pages = [
+        "Billing Period: 05/09/25-06/08/25",
+        "Payments, Credits and Adjustments\n"
+        # A rewards heading right above a foreign credit is not its merchant.
+        "Total Costco Cash Back Rewards Balance\n"
+        "06/01 06/01 CAFE EJEMPLO CIUDAD DE MEXMX Year to Date : $509.64\n"
+        "603.00- MEXICAN PESO -$31.11\n"
+        f"{CARDHOLDER_NAMES[0]}\n"
+        "Standard Purchases\n"
+        "05/14 GASOLINERA EJEMPLO HERMOSILLO SOMX 4% on other eligible gas\n"
+        "913.00 MEXICAN PESO $48.39 and EV charging........................ +$13.82\n"
+        "05/14 LAVADO EJEMPLO HERMOSILLO SOMX 5% and 4% earn is on a combined $7,000\n"
+        "100.00 MEXICAN PESO $5.00\n"
+        "05/15 FARMACIA EJEMPLO HERMOSILLO SOMX purchases ...................... +$0.00\n"
+        "147.38 MEXICAN PESO $7.81\n"
+        "05/16 TIENDA EJEMPLO HERMOSILLO SOMX Earned This Period\n"
+        "718.00 MEXICAN PESO $38.77\n"
+        "05/17 MERCADO EJEMPLO HERMOSILLO MX 1Up to $7,000 per year in purchases, then 1%\n"
+        "178.00 MEXICAN PESO $8.89 cash back rewards",
+    ]
+
+    df = CitiFileLoader().parse_statement("resources/citi/2025/citi-jun-2025.pdf", pages)
+
+    assert rows(df) == [
+        ("2025-05-14", "GASOLINERA EJEMPLO HERMOSILLO SOMX", 48.39, None),
+        ("2025-05-14", "LAVADO EJEMPLO HERMOSILLO SOMX", 5.00, None),
+        ("2025-05-15", "FARMACIA EJEMPLO HERMOSILLO SOMX", 7.81, None),
+        ("2025-05-16", "TIENDA EJEMPLO HERMOSILLO SOMX", 38.77, None),
+        ("2025-05-17", "MERCADO EJEMPLO HERMOSILLO MX", 8.89, None),
+        ("2025-06-01", "CAFE EJEMPLO CIUDAD DE MEXMX", None, 31.11),
+    ]
+
+
 def test_citi_dates_december_purchases_on_a_january_statement_in_the_previous_year():
     pages = [
         "Billing Period: 12/09/25-01/08/26",

@@ -91,6 +91,26 @@ _REWARD_RATE_SUFFIX = re.compile(r"\s+\d%\s+on\s+.*?\+\$[\d,]+\.\d{2}.*$", re.IG
 _REWARDS_HEADER_SUFFIX = re.compile(r"\s+Costco\s+Cash\s+Back\s+Rewards$", re.IGNORECASE)
 _MERCHANT_BEFORE_REWARD_TEXT = re.compile(r"^([A-Z0-9][A-Z0-9\s\*\-]+?)(?:\s+\d+%\s+on\s+|\s+Total\s+Earned)")
 _REWARDS_TOTAL_LABEL = "Total Earned:"
+# Where text from the rewards panel beside the table starts on a transaction's line, e.g.
+# "GASOLINERA EJEMPLO HERMOSILLO SOMX 4% on other eligible gas". Everything from there on
+# is cut from the description.
+_REWARDS_PANEL_TEXT = re.compile(
+    r"\s+(?:"
+    r"\d+%\s+(?:and\s+\d+%\s+)?(?:on|earn)\b"  # "4% on other eligible gas", "5% and 4% earn is on..."
+    r"|\d*Up to \$"  # "1Up to $7,000 per year in purchases, then 1%"
+    r"|spend per year\b"
+    r"|and EV charging\b"
+    r"|purchases\s*\.{3}"
+    r"|Earned this period\b"
+    r"|Costco Cash Back Rewards\b"
+    r"|»?\s*Visit Citi\.com"
+    r"|Total Earned:"
+    r"|Year to Date\s*:"
+    r").*$",
+    re.IGNORECASE,
+)
+# Headings of the rewards panel, which are never a merchant.
+_REWARDS_PANEL_HEADING = re.compile(r"^(?:Total\s+)?Costco Cash Back Rewards\b", re.IGNORECASE)
 
 # Lodging charges list these between the merchant line and the amount.
 _LODGING_FOLIO_METADATA = re.compile(
@@ -179,6 +199,7 @@ def _is_merchant_line(stripped: str) -> bool:
         and not stripped.lower().startswith("cont'd")
         and not stripped.startswith("Page ")
         and not _URL_FRAGMENT.match(stripped)  # "WWW.AMAZON.COWA" continues the line above.
+        and not _REWARDS_PANEL_HEADING.match(stripped)
         and len(stripped.split()) >= 2
     )
 
@@ -474,6 +495,7 @@ class _StatementParser:
         self._add(match.group(1), description, amount)
 
     def _add(self, date: str, description: str, amount: float) -> None:
+        description = _REWARDS_PANEL_TEXT.sub("", description).strip() or description
         month, day = date.split("/")
         transaction = Transaction.from_signed_amount(int(month), int(day), description, amount)
         self.transactions.append(transaction)
