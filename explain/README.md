@@ -1,6 +1,6 @@
 # personalexpensesapp
 
-Personal finance app. Bank-statement PDFs (Citi, Wells Fargo, Chase, Banamex) stored in SeaweedFS S3 go through a keyword categorizer into Postgres, served by FastAPI (`:8000`) and a Next.js 15 dashboard (`:3000`) with an Ollama chat widget.
+Personal finance app. Bank-statement PDFs (Citi, Wells Fargo, Chase, Banamex) stored in SeaweedFS S3 go through a keyword categorizer into Postgres, served by FastAPI (`:8000`) and a Next.js 16 dashboard (`:3000`) with an Ollama chat widget.
 
 ## Purpose
 

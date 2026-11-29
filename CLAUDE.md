@@ -28,7 +28,7 @@ uv run --with pytest pytest tests/test_rule_based_expense_categorizer.py::test_c
 
 `tests/test_expense_db_persistence.py` is skipped unless `TEST_DATABASE_URL` points at a Postgres ≥15 where tests may create throwaway databases, e.g. `postgresql://postgres:<password>@127.0.0.1:5432/postgres` for the docker-compose one.
 
-Frontend (`frontend/`, Next.js 15 / React 19 / Tailwind; no test suite):
+Frontend (`frontend/`, Next.js 16 / React 19 / Tailwind 4; no test suite):
 
 ```powershell
 cd frontend; cp .env.local.example .env.local; npm install

@@ -5,7 +5,7 @@ Load and analyze personal expenses from bank accounts.
 The app parses monthly bank statement PDFs (Citi, Wells Fargo, Chase, Banamex), categorizes each transaction by keyword rules, stores them in Postgres, and shows them in a web dashboard with expenses, categories, rental properties, vehicles, statement import and an AI chat assistant.
 
 - **Backend:** FastAPI (Python 3.11+, managed with uv), in `src/personal_expenses_app/`
-- **Frontend:** Next.js 15 / React 19 / Tailwind, in `frontend/`
+- **Frontend:** Next.js 16 / React 19 / Tailwind 4, in `frontend/`
 - **Database:** Postgres (Docker)
 - **File storage:** SeaweedFS, an S3-compatible store (Docker), for statement PDFs and receipts
 - **Chat assistant:** Ollama running locally
