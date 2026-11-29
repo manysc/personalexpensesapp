@@ -1,4 +1,4 @@
-FROM postgres:latest
+FROM postgres:18
 WORKDIR /app
 COPY scripts/backup_postgres_db.sh /app/backup_postgres_db.sh
 RUN chmod +x /app/backup_postgres_db.sh
