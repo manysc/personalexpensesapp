@@ -33,7 +33,16 @@ export interface ExpenseFilters {
   property_id: string;
   vehicle_id: string;
   overridden_only: boolean;
+  /** No category, or "Other". */
+  uncategorized: boolean;
+  /** Net amount (debit - credit) bounds, as typed. */
+  amount_min: string;
+  amount_max: string;
+  sort: ExpenseSort;
+  order: "asc" | "desc";
 }
+
+export type ExpenseSort = "date" | "amount" | "description" | "category";
 
 export interface RentalProperty {
   id: number;
@@ -42,6 +51,7 @@ export interface RentalProperty {
   tenant: string | null;
   lease_renewal_date: string | null;
   payment_day: number | null;
+  monthly_rent: number | null;
 }
 
 export interface RentalPropertyRequest {
@@ -50,22 +60,36 @@ export interface RentalPropertyRequest {
   tenant: string | null;
   lease_renewal_date: string | null;
   payment_day: number | null;
+  monthly_rent: number | null;
 }
+
+/** expense = spending; income; transfer = money moving between your own accounts (left out of both). */
+export type CategoryKind = "expense" | "income" | "transfer";
 
 export interface Category {
   id: number;
   name: string;
   keywords: string[];
+  kind: CategoryKind;
   updated_expenses?: number;
 }
 
-export interface Vehicle {
-  id: number;
-  alias: string;
-  make: string;
-  model: string;
-  year: number;
-  registration_due_date: string | null;
+/** One row of GET /expenses/summary: a month × category × property total (amortized). */
+export interface SummaryItem {
+  month: string;
+  category: string;
+  property: string | null;
+  /** debits - credits: positive = spending, negative = income. */
+  total: number;
+  debits: number;
+  credits: number;
+}
+
+export interface CoverageResponse {
+  first_date: string | null;
+  last_date: string | null;
+  months: { month: string; transactions: number; last_date: string }[];
+  years: { year: string; months_with_data: string[] }[];
 }
 
 export interface Vehicle {

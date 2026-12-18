@@ -81,7 +81,8 @@ export default function ChatWidget() {
       {/* Toggle button */}
       <button
         onClick={() => setIsOpen((o) => !o)}
-        className="fixed bottom-6 right-6 w-14 h-14 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-lg flex items-center justify-center transition-colors z-50 print:hidden"
+        aria-expanded={isOpen}
+        className="fixed bottom-6 right-4 sm:right-6 w-14 h-14 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-lg flex items-center justify-center transition-colors z-50 print:hidden"
         aria-label={isOpen ? "Close assistant" : "Open assistant"}
       >
         {isOpen ? (
@@ -115,12 +116,22 @@ export default function ChatWidget() {
 
       {/* Chat panel */}
       {isOpen && (
-        <div className="fixed bottom-24 right-6 w-96 h-[520px] bg-white rounded-2xl shadow-2xl border border-gray-200 flex flex-col z-50 print:hidden">
+        <div role="dialog" aria-label="Finance assistant" className="fixed bottom-24 right-4 sm:right-6 w-[min(24rem,calc(100vw-2rem))] h-[min(520px,calc(100vh-8rem))] bg-white rounded-2xl shadow-2xl border border-gray-200 flex flex-col z-50 print:hidden">
           {/* Header */}
           <div className="px-4 py-3 border-b border-gray-200 flex items-center gap-2 rounded-t-2xl bg-white">
             <div className="w-2 h-2 bg-green-500 rounded-full" />
             <span className="font-semibold text-gray-900 text-sm">Finance Assistant</span>
-            <span className="ml-auto text-xs text-gray-400">Local AI</span>
+            <span className="text-xs text-gray-600">· Local AI</span>
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMessages([])}
+                disabled={isLoading}
+                className="ml-auto rounded-sm px-2 py-0.5 text-xs font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40"
+              >
+                Clear chat
+              </button>
+            )}
           </div>
 
           {/* Messages */}
@@ -141,7 +152,7 @@ export default function ChatWidget() {
                     d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"
                   />
                 </svg>
-                <p className="text-gray-400 text-sm">Ask me about your expenses</p>
+                <p className="text-gray-600 text-sm">Ask me about your expenses</p>
                 <div className="flex flex-col gap-2 w-full">
                   {[
                     "How much did I spend last month?",

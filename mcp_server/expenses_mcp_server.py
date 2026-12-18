@@ -145,13 +145,22 @@ def list_expenses(
     property_id: int | None = None,
     vehicle_id: int | None = None,
     overridden_only: bool = False,
+    uncategorized: bool = False,
+    kind: Literal["expense", "income", "transfer"] | None = None,
+    amount_min: float | None = None,
+    amount_max: float | None = None,
+    sort: Literal["date", "amount", "description", "category"] = "date",
+    order: Literal["asc", "desc"] = "desc",
     limit: int = 100,
     offset: int = 0,
 ) -> dict[str, Any]:
     """List individual expense transactions with optional filters.
 
     Dates are YYYY-MM-DD (inclusive). `description` and `comments` are case-insensitive substring
-    filters. Returns {total, limit, offset, items}; page with `offset` when total > limit (max limit 10000).
+    filters. `uncategorized` keeps rows with no category or "Other"; `kind` keeps rows whose category
+    is spending, income or a transfer (see list_categories). `amount_min`/`amount_max` bound the net
+    amount (debit - credit). Sort by `sort`/`order`, e.g. sort="amount" for the largest first.
+    Returns {total, limit, offset, items}; page with `offset` when total > limit (max limit 10000).
     """
     return _request(
         "GET",
@@ -166,6 +175,12 @@ def list_expenses(
             property_id=property_id,
             vehicle_id=vehicle_id,
             overridden_only=overridden_only,
+            uncategorized=uncategorized,
+            kind=kind,
+            amount_min=amount_min,
+            amount_max=amount_max,
+            sort=sort,
+            order=order,
             limit=limit,
             offset=offset,
         ),
@@ -229,7 +244,8 @@ def list_action_items(include_resolved: bool = False) -> Any:
 
 @mcp.tool(annotations=READ)
 def list_categories() -> Any:
-    """All categories with their matching keywords."""
+    """All categories with their matching keywords and `kind`: "expense" (spending), "income", or
+    "transfer" (money moving between the user's own accounts, left out of spending and income)."""
     return _request("GET", "/categories")
 
 
@@ -395,21 +411,31 @@ def resolve_action_item(item_id: int) -> Any:
 
 
 @mcp.tool(annotations=WRITE)
-def create_category(name: str, keywords: list[str] | None = None) -> Any:
-    """Create a category. Keywords are case-sensitive substrings matched against transaction descriptions."""
-    return _request("POST", "/categories", json={"name": name, "keywords": keywords or []})
+def create_category(
+    name: str,
+    keywords: list[str] | None = None,
+    kind: Literal["expense", "income", "transfer"] = "expense",
+) -> Any:
+    """Create a category. Keywords are case-sensitive substrings matched against transaction descriptions.
+    `kind` says whether it is spending, income, or a transfer between the user's own accounts."""
+    return _request("POST", "/categories", json={"name": name, "keywords": keywords or [], "kind": kind})
 
 
 @mcp.tool(annotations=UPDATE)
-def update_category(category_id: int, name: str, keywords: list[str]) -> Any:
+def update_category(
+    category_id: int,
+    name: str,
+    keywords: list[str],
+    kind: Literal["expense", "income", "transfer"] | None = None,
+) -> Any:
     """Rename a category and/or replace its keywords, then re-categorize matching expenses.
 
     Renames propagate to non-overridden expenses. Keywords that were added or removed are re-applied
     the way an import categorizes (case-sensitive, first matching category by id wins) and only to
     expenses that are not overridden, so manual categories are never changed. Pass the full keyword
-    list (it replaces the existing one).
+    list (it replaces the existing one). `kind` (expense, income, transfer) is kept when omitted.
     """
-    return _request("PUT", f"/categories/{category_id}", json={"name": name, "keywords": keywords})
+    return _request("PUT", f"/categories/{category_id}", json=_clean({"name": name, "keywords": keywords, "kind": kind}))
 
 
 @mcp.tool(annotations=DELETE)
@@ -428,13 +454,22 @@ def create_rental_property(
     tenant: str | None = None,
     lease_renewal_date: str | None = None,
     payment_day: int | None = None,
+    monthly_rent: float | None = None,
 ) -> Any:
-    """Add a rental property. `payment_day` is the day of month rent is due (drives unpaid-rent alerts)."""
+    """Add a rental property. `payment_day` is the day of month rent is due (drives unpaid-rent alerts);
+    `monthly_rent` is the expected rent, used for rent collected vs expected."""
     return _request(
         "POST",
         "/rental-properties",
         json=_clean(
-            dict(alias=alias, address=address, tenant=tenant, lease_renewal_date=lease_renewal_date, payment_day=payment_day)
+            dict(
+                alias=alias,
+                address=address,
+                tenant=tenant,
+                lease_renewal_date=lease_renewal_date,
+                payment_day=payment_day,
+                monthly_rent=monthly_rent,
+            )
         ),
     )
 
@@ -447,13 +482,16 @@ def update_rental_property(
     tenant: str | None = None,
     lease_renewal_date: str | None = None,
     payment_day: int | None = None,
+    monthly_rent: float | None = None,
 ) -> Any:
-    """Replace a rental property's details (alias and address are required; omitted optional fields are cleared)."""
-    return _request(
-        "PUT",
-        f"/rental-properties/{property_id}",
-        json=dict(alias=alias, address=address, tenant=tenant, lease_renewal_date=lease_renewal_date, payment_day=payment_day),
+    """Replace a rental property's details (alias and address are required; omitted optional fields are
+    cleared, except `monthly_rent`, which is kept when omitted)."""
+    body: dict[str, Any] = dict(
+        alias=alias, address=address, tenant=tenant, lease_renewal_date=lease_renewal_date, payment_day=payment_day
     )
+    if monthly_rent is not None:
+        body["monthly_rent"] = monthly_rent
+    return _request("PUT", f"/rental-properties/{property_id}", json=body)
 
 
 @mcp.tool(annotations=UPDATE)

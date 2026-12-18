@@ -1,51 +1,94 @@
 "use client";
 
-import type { Category } from "@/types/expense";
+import Button from "@/components/ui/Button";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import Field, { inputClass } from "@/components/ui/Field";
+import Modal from "@/components/ui/Modal";
+import SegmentedControl from "@/components/ui/SegmentedControl";
+import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/ui/States";
+import { useToast } from "@/components/ui/Toast";
+import { invalidateLookup } from "@/lib/lookups";
+import type { Category, CategoryKind } from "@/types/expense";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
-const EMPTY_FORM = { name: "", keywords: "" };
+interface FormState {
+  name: string;
+  keywords: string;
+  kind: CategoryKind;
+}
+
+const EMPTY_FORM: FormState = { name: "", keywords: "", kind: "expense" };
+
+const KIND_LABELS: Record<CategoryKind, string> = { expense: "Spending", income: "Income", transfer: "Transfer" };
+const KIND_HINTS: Record<CategoryKind, string> = {
+  expense: "Counts toward spending.",
+  income: "Counts toward income (rent received, payroll).",
+  transfer: "Money moving between your own accounts: left out of spending and income.",
+};
+const KIND_PILL: Record<CategoryKind, string> = {
+  expense: "bg-gray-100 text-gray-800",
+  income: "bg-green-100 text-green-900",
+  transfer: "bg-violet-100 text-violet-900",
+};
+
+const toForm = (cat: Category): FormState => ({ name: cat.name, keywords: cat.keywords.join("\n"), kind: cat.kind ?? "expense" });
+const parseKeywords = (text: string) =>
+  text
+    .split("\n")
+    .map((k) => k.trim())
+    .filter(Boolean);
 
 export default function CategoriesPage() {
+  const toast = useToast();
   const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [settled, setSettled] = useState<{ key: number; error: string | null } | null>(null);
+  const loading = settled?.key !== reloadKey;
+  const error = loading ? null : settled.error;
 
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [toDelete, setToDelete] = useState<Category | null>(null);
   const [seeding, setSeeding] = useState(false);
-  const [seedResult, setSeedResult] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [sortBy, setSortBy] = useState<"name" | "order">("name");
 
-  // State changes only when the response arrives, so the mount effect can call it directly.
-  function fetchCategories() {
+  useEffect(() => {
+    let cancelled = false;
     fetch("/api/categories")
       .then((res) => {
         if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
         return res.json() as Promise<Category[]>;
       })
       .then((data) => {
+        if (cancelled) return;
         setCategories(data);
-        setLoading(false);
+        setSettled({ key: reloadKey, error: null });
       })
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "Failed to load categories");
-        setLoading(false);
+        if (!cancelled) setSettled({ key: reloadKey, error: err instanceof Error ? err.message : "Failed to load categories" });
       });
-  }
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
-  function loadCategories() {
-    setLoading(true);
-    setError(null);
-    fetchCategories();
-  }
+  const reload = () => {
+    invalidateLookup("categories");
+    setReloadKey((k) => k + 1);
+  };
 
-  useEffect(() => {
-    fetchCategories();
-  }, []);
+  // Imports try categories in id order and the first keyword match wins.
+  const matchOrder = new Map([...categories].sort((a, b) => a.id - b.id).map((c, i) => [c.id, i + 1]));
+  const q = query.trim().toLowerCase();
+  const visible = categories
+    .filter((c) => !q || c.name.toLowerCase().includes(q) || c.keywords.some((k) => k.toLowerCase().includes(q)))
+    .sort((a, b) => (sortBy === "order" ? a.id - b.id : a.name.localeCompare(b.name)));
 
   function openCreate() {
     setEditing(null);
@@ -56,7 +99,7 @@ export default function CategoriesPage() {
 
   function openEdit(cat: Category) {
     setEditing(cat);
-    setForm({ name: cat.name, keywords: cat.keywords.join("\n") });
+    setForm(toForm(cat));
     setFormError(null);
     setShowForm(true);
   }
@@ -64,9 +107,19 @@ export default function CategoriesPage() {
   function closeForm() {
     setShowForm(false);
     setEditing(null);
-    setForm(EMPTY_FORM);
     setFormError(null);
   }
+
+  const dirty = showForm && JSON.stringify(form) !== JSON.stringify(editing ? toForm(editing) : EMPTY_FORM);
+  const keywordChanges = (() => {
+    if (!editing) return { added: 0, removed: 0 };
+    const before = new Set(editing.keywords);
+    const after = new Set(parseKeywords(form.keywords));
+    return {
+      added: [...after].filter((k) => !before.has(k)).length,
+      removed: [...before].filter((k) => !after.has(k)).length,
+    };
+  })();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -77,15 +130,9 @@ export default function CategoriesPage() {
     setSaving(true);
     setFormError(null);
     try {
-      const keywords = form.keywords
-        .split("\n")
-        .map((k) => k.trim())
-        .filter(Boolean);
-      const payload = { name: form.name.trim(), keywords };
-      const url = editing ? `/api/categories/${editing.id}` : "/api/categories";
-      const method = editing ? "PUT" : "POST";
-      const res = await fetch(url, {
-        method,
+      const payload = { name: form.name.trim(), keywords: parseKeywords(form.keywords), kind: form.kind };
+      const res = await fetch(editing ? `/api/categories/${editing.id}` : "/api/categories", {
+        method: editing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
@@ -95,9 +142,14 @@ export default function CategoriesPage() {
       }
       const saved = (await res.json()) as Category;
       closeForm();
-      loadCategories();
+      reload();
       if (editing && saved.updated_expenses != null) {
-        setSeedResult(`Category saved. ${saved.updated_expenses} expense(s) re-categorized.`);
+        const n = saved.updated_expenses;
+        toast.success(
+          n > 0 ? `Saved “${saved.name}”. ${n} expense${n === 1 ? "" : "s"} re-categorized.` : `Saved “${saved.name}”. No expenses needed re-categorizing.`
+        );
+      } else {
+        toast.success(`Created “${saved.name}”.`);
       }
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : "Failed to save category");
@@ -106,24 +158,19 @@ export default function CategoriesPage() {
     }
   }
 
-  async function handleDelete(id: number) {
-    try {
-      const res = await fetch(`/api/categories/${id}`, { method: "DELETE" });
-      if (!res.ok && res.status !== 204) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { detail?: string }).detail ?? `Error ${res.status}`);
-      }
-      setConfirmDeleteId(null);
-      loadCategories();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to delete category");
+  async function handleDelete(cat: Category) {
+    const res = await fetch(`/api/categories/${cat.id}`, { method: "DELETE" });
+    if (!res.ok && res.status !== 204) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error((data as { detail?: string }).detail ?? `Error ${res.status}`);
     }
+    setToDelete(null);
+    toast.success(`Deleted “${cat.name}”.`);
+    reload();
   }
 
   async function handleSeed() {
     setSeeding(true);
-    setSeedResult(null);
-    setError(null);
     try {
       const res = await fetch("/api/categories/seed", { method: "POST" });
       if (!res.ok) {
@@ -131,10 +178,10 @@ export default function CategoriesPage() {
         throw new Error((data as { detail?: string }).detail ?? `Error ${res.status}`);
       }
       const data = (await res.json()) as { inserted: number; skipped: number };
-      setSeedResult(`Seeded: ${data.inserted} inserted, ${data.skipped} already existed.`);
-      loadCategories();
+      toast.success(`Added ${data.inserted} built-in categor${data.inserted === 1 ? "y" : "ies"}; ${data.skipped} already existed.`);
+      reload();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to seed categories");
+      toast.error(err instanceof Error ? `Couldn’t add the built-in categories (${err.message}).` : "Couldn’t add the built-in categories.");
     } finally {
       setSeeding(false);
     }
@@ -142,182 +189,220 @@ export default function CategoriesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold text-gray-900">Categories</h1>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleSeed}
-            disabled={seeding}
-            className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-50"
-          >
-            {seeding ? "Seeding…" : "Seed from rules"}
-          </button>
-          <button
-            onClick={openCreate}
-            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors"
-          >
-            + Add Category
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Categories"
+        description="Imports categorize a transaction by the first category, in match order, with a keyword found in its description (case-sensitive)."
+        actions={
+          <>
+            <Button onClick={handleSeed} disabled={seeding}>
+              {seeding ? "Adding…" : "Add built-in categories"}
+            </Button>
+            <Button variant="primary" onClick={openCreate}>
+              + Add category
+            </Button>
+          </>
+        }
+      />
 
-      {seedResult && (
-        <div className="rounded-md bg-green-50 border border-green-200 p-3 text-sm text-green-700">
-          {seedResult}
+      {error && <ErrorState message={`Couldn’t load categories (${error}).`} onRetry={reload} />}
+
+      {categories.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="sr-only" htmlFor="category-search">
+            Search categories and keywords
+          </label>
+          <input
+            id="category-search"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search names and keywords…"
+            className={`${inputClass} max-w-xs`}
+          />
+          <SegmentedControl
+            label="Sort categories"
+            size="sm"
+            value={sortBy}
+            onChange={setSortBy}
+            options={[
+              { value: "name", label: "By name" },
+              { value: "order", label: "By match order" },
+            ]}
+          />
+          <span className="text-xs text-gray-600">
+            {visible.length} of {categories.length}
+          </span>
         </div>
       )}
 
-      {error && (
-        <div className="rounded-md bg-red-50 border border-red-200 p-4 text-sm text-red-700">
-          {error}
-        </div>
-      )}
-
-      {loading ? (
-        <div className="text-sm text-gray-500">Loading…</div>
-      ) : categories.length === 0 ? (
-        <div className="rounded-md border border-dashed border-gray-300 p-10 text-center text-sm text-gray-500">
-          No categories yet. Click &ldquo;Seed from rules&rdquo; to import the built-in categories, or &ldquo;Add Category&rdquo; to create one manually.
-        </div>
+      {loading && categories.length === 0 ? (
+        <LoadingState />
+      ) : categories.length === 0 && !error ? (
+        <EmptyState title="No categories yet">Add the built-in categories to start, or create your own.</EmptyState>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs">
+        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-xs">
           <table className="min-w-full divide-y divide-gray-200 text-sm">
             <thead className="bg-gray-50">
               <tr>
-                <th className="px-4 py-3 text-left font-medium text-gray-600 w-48">Name</th>
-                <th className="px-4 py-3 text-left font-medium text-gray-600">Keywords</th>
-                <th className="px-4 py-3 text-right font-medium text-gray-600 w-32">Actions</th>
+                <th scope="col" className="w-16 px-4 py-3 text-left font-medium text-gray-700" title="Imports try categories in this order; the first match wins">
+                  Order
+                </th>
+                <th scope="col" className="w-48 px-4 py-3 text-left font-medium text-gray-700">
+                  Name
+                </th>
+                <th scope="col" className="w-28 px-4 py-3 text-left font-medium text-gray-700">
+                  Kind
+                </th>
+                <th scope="col" className="px-4 py-3 text-left font-medium text-gray-700">
+                  Keywords
+                </th>
+                <th scope="col" className="w-48 px-4 py-3">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {categories.map((cat) => (
-                <tr key={cat.id} className="hover:bg-gray-50 transition-colors align-top">
+              {visible.map((cat) => (
+                <tr key={cat.id} className="align-top hover:bg-gray-50">
+                  <td className="px-4 py-3 text-gray-600 tabular-nums">#{matchOrder.get(cat.id)}</td>
                   <td className="px-4 py-3 font-medium text-gray-900">{cat.name}</td>
-                  <td className="px-4 py-3 text-gray-600">
+                  <td className="px-4 py-3">
+                    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${KIND_PILL[cat.kind ?? "expense"]}`}>
+                      {KIND_LABELS[cat.kind ?? "expense"]}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-gray-700">
                     <div className="flex flex-wrap gap-1">
                       {cat.keywords.map((kw) => (
                         <span
                           key={kw}
-                          className="inline-block rounded-sm bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700"
+                          className={`inline-block rounded-sm px-1.5 py-0.5 font-mono text-xs ${
+                            q && kw.toLowerCase().includes(q) ? "bg-yellow-100 text-gray-900" : "bg-gray-100 text-gray-800"
+                          }`}
                         >
                           {kw}
                         </span>
                       ))}
-                      {cat.keywords.length === 0 && (
-                        <span className="text-gray-400 italic text-xs">—</span>
-                      )}
+                      {cat.keywords.length === 0 && <span className="text-xs text-gray-500">No keywords: only manual assignments</span>}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-right space-x-2">
-                    <button
-                      onClick={() => openEdit(cat)}
-                      className="rounded-sm px-3 py-1 text-xs font-medium text-blue-600 border border-blue-200 hover:bg-blue-50 transition-colors"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => setConfirmDeleteId(cat.id)}
-                      className="rounded-sm px-3 py-1 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition-colors"
-                    >
-                      Delete
-                    </button>
+                  <td className="px-4 py-3">
+                    <div className="flex justify-end gap-2 whitespace-nowrap">
+                      <Link href={`/expenses?category=${encodeURIComponent(cat.name)}`} className="rounded-sm px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100">
+                        View expenses
+                      </Link>
+                      <Button size="sm" onClick={() => openEdit(cat)} aria-label={`Edit ${cat.name}`}>
+                        Edit
+                      </Button>
+                      <Button size="sm" variant="ghost" className="text-red-700" onClick={() => setToDelete(cat)} aria-label={`Delete ${cat.name}`}>
+                        Delete
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}
+              {visible.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-gray-600">
+                    No category or keyword matches “{query}”.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       )}
 
-      {/* Add / Edit modal */}
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-lg rounded-lg bg-white shadow-xl p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-gray-900">
-              {editing ? "Edit Category" : "New Category"}
-            </h2>
-            {formError && (
-              <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-700">
-                {formError}
-              </div>
-            )}
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
-                  placeholder="e.g. Groceries"
-                  disabled={saving}
-                  autoFocus
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Keywords{" "}
-                  <span className="font-normal text-gray-400">(one per line)</span>
-                </label>
-                <textarea
-                  value={form.keywords}
-                  onChange={(e) => setForm((f) => ({ ...f, keywords: e.target.value }))}
-                  rows={10}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm font-mono focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
-                  placeholder={"WALMART\nHEB\nGROCERY"}
-                  disabled={saving}
-                />
-              </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={closeForm}
-                  disabled={saving}
-                  className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {saving ? "Saving…" : editing ? "Save Changes" : "Create"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Confirm delete modal */}
-      {confirmDeleteId !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-sm rounded-lg bg-white shadow-xl p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-gray-900">Delete Category</h2>
-            <p className="text-sm text-gray-600">
-              Are you sure you want to delete &ldquo;
-              {categories.find((c) => c.id === confirmDeleteId)?.name}&rdquo;? This cannot be undone.
+      <Modal
+        open={showForm}
+        title={editing ? `Edit ${editing.name}` : "New category"}
+        onClose={closeForm}
+        dirty={dirty}
+        size="lg"
+        footer={
+          <>
+            <Button onClick={closeForm} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="submit" form="category-form" variant="primary" disabled={saving}>
+              {saving ? "Saving…" : editing ? "Save changes" : "Create"}
+            </Button>
+          </>
+        }
+      >
+        <form id="category-form" onSubmit={handleSubmit} className="space-y-4">
+          {formError && (
+            <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              {formError}
             </p>
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => setConfirmDeleteId(null)}
-                className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDelete(confirmDeleteId)}
-                className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
-              >
-                Delete
-              </button>
+          )}
+          <Field label="Name" required hint={editing ? "Renaming updates expenses you haven’t edited by hand." : undefined}>
+            <input
+              type="text"
+              value={form.name}
+              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              className={inputClass}
+              placeholder="e.g. Groceries"
+              disabled={saving}
+              data-autofocus
+            />
+          </Field>
+          <fieldset>
+            <legend className="text-xs font-medium text-gray-700">Kind</legend>
+            <div className="mt-1 flex flex-col gap-1.5">
+              {(Object.keys(KIND_LABELS) as CategoryKind[]).map((k) => (
+                <label key={k} className="flex items-start gap-2 text-sm text-gray-800">
+                  <input
+                    type="radio"
+                    name="kind"
+                    value={k}
+                    checked={form.kind === k}
+                    onChange={() => setForm((f) => ({ ...f, kind: k }))}
+                    className="mt-0.5 accent-blue-600"
+                  />
+                  <span>
+                    <span className="font-medium">{KIND_LABELS[k]}</span> <span className="text-gray-600">— {KIND_HINTS[k]}</span>
+                  </span>
+                </label>
+              ))}
             </div>
-          </div>
-        </div>
-      )}
+          </fieldset>
+          <Field label="Keywords (one per line)" hint="Case-sensitive text found in transaction descriptions, e.g. WALMART.">
+            <textarea
+              value={form.keywords}
+              onChange={(e) => setForm((f) => ({ ...f, keywords: e.target.value }))}
+              rows={10}
+              className={`${inputClass} font-mono`}
+              placeholder={"WALMART\nHEB\nGROCERY"}
+              disabled={saving}
+            />
+          </Field>
+          {editing && (keywordChanges.added > 0 || keywordChanges.removed > 0) && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              Saving re-applies the {keywordChanges.added > 0 ? `${keywordChanges.added} added` : ""}
+              {keywordChanges.added > 0 && keywordChanges.removed > 0 ? " and " : ""}
+              {keywordChanges.removed > 0 ? `${keywordChanges.removed} removed` : ""} keyword
+              {keywordChanges.added + keywordChanges.removed === 1 ? "" : "s"} to existing expenses, the way an import would. Expenses you edited by
+              hand are not changed.
+            </p>
+          )}
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={toDelete !== null}
+        title={`Delete ${toDelete?.name ?? "category"}?`}
+        message={
+          <p>
+            “{toDelete?.name}” and its keywords will be removed. Expenses already in it keep the name, but future imports won’t use it. This can’t be
+            undone.
+          </p>
+        }
+        confirmLabel="Delete category"
+        destructive
+        onCancel={() => setToDelete(null)}
+        onConfirm={() => handleDelete(toDelete!)}
+      />
     </div>
   );
 }

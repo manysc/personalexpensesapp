@@ -1,29 +1,21 @@
 "use client";
 
-import type { Category, ExpenseFilters, RentalProperty, Vehicle } from "@/types/expense";
-import { useEffect, useState } from "react";
+import Button from "@/components/ui/Button";
+import Field, { inputClass } from "@/components/ui/Field";
+import { EMPTY_FILTERS } from "@/lib/expenseFilters";
+import { useLookup } from "@/lib/lookups";
+import { addMonths, monthBounds, todayIso, yearBounds } from "@/lib/period";
+import type { ExpenseFilters } from "@/types/expense";
+import { useState } from "react";
 
 interface Props {
   onApply: (filters: ExpenseFilters) => void;
   initialValues?: ExpenseFilters;
   onExportPdf?: () => void;
   exporting?: boolean;
+  /** Years that have data, newest first, for the quick year picks. */
+  years?: string[];
 }
-
-const EMPTY: ExpenseFilters = {
-  bank: "",
-  category: "",
-  date_from: "",
-  date_to: "",
-  description: "",
-  comments: "",
-  property_id: "",
-  vehicle_id: "",
-  overridden_only: false,
-};
-
-const inputClass =
-  "w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500";
 
 const monthOf = (dateStr: string): string => (dateStr ? dateStr.slice(0, 7) : "");
 
@@ -35,36 +27,41 @@ function deriveMonth(dateFrom: string, dateTo: string): string {
   return mFrom || mTo;
 }
 
-function lastDayOfMonth(month: string): string {
-  const [year, monthNum] = month.split("-").map(Number);
-  return new Date(Date.UTC(year, monthNum, 0)).toISOString().slice(0, 10);
+function presets(years: string[]) {
+  const today = todayIso();
+  const thisMonth = today.slice(0, 7);
+  const thisYear = today.slice(0, 4);
+  const lastYear = String(Number(thisYear) - 1);
+  const list = [
+    { label: "This month", ...monthBounds(thisMonth) },
+    { label: "Last month", ...monthBounds(addMonths(thisMonth, -1)) },
+    { label: "This year", from: `${thisYear}-01-01`, to: today },
+    { label: "Last year", ...yearBounds(lastYear) },
+  ];
+  for (const y of years) {
+    if (y !== thisYear && y !== lastYear) list.push({ label: y, ...yearBounds(y) });
+  }
+  return list;
 }
 
-export default function FilterBar({ onApply, initialValues, onExportPdf, exporting }: Props) {
-  const [draft, setDraft] = useState<ExpenseFilters>(initialValues ?? EMPTY);
-  const [banks, setBanks] = useState<string[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
-  const [properties, setProperties] = useState<RentalProperty[]>([]);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-
-  useEffect(() => {
-    fetch("/api/banks")
-      .then((r) => r.json() as Promise<string[]>)
-      .then(setBanks)
-      .catch(() => setBanks([]));
-    fetch("/api/categories")
-      .then((r) => r.json() as Promise<Category[]>)
-      .then((data) => setCategories(data.map((c) => c.name)))
-      .catch(() => setCategories([]));
-    fetch("/api/rental-properties")
-      .then((r) => r.json() as Promise<RentalProperty[]>)
-      .then(setProperties)
-      .catch(() => setProperties([]));
-    fetch("/api/vehicles")
-      .then((r) => r.json() as Promise<Vehicle[]>)
-      .then(setVehicles)
-      .catch(() => setVehicles([]));
-  }, []);
+/** Filters for the expense list. The common ones show; the rest sit behind "More filters". */
+export default function FilterBar({ onApply, initialValues, onExportPdf, exporting, years = [] }: Props) {
+  const [draft, setDraft] = useState<ExpenseFilters>(initialValues ?? EMPTY_FILTERS);
+  const initialMore = Boolean(
+    initialValues &&
+      (initialValues.property_id ||
+        initialValues.vehicle_id ||
+        initialValues.comments ||
+        initialValues.amount_min ||
+        initialValues.amount_max ||
+        initialValues.uncategorized ||
+        initialValues.overridden_only)
+  );
+  const [showMore, setShowMore] = useState(initialMore);
+  const banks = useLookup("banks");
+  const categories = useLookup("categories").map((c) => c.name);
+  const properties = useLookup("rental-properties");
+  const vehicles = useLookup("vehicles");
 
   const set =
     (field: keyof ExpenseFilters) =>
@@ -73,13 +70,10 @@ export default function FilterBar({ onApply, initialValues, onExportPdf, exporti
 
   const monthValue = deriveMonth(draft.date_from, draft.date_to);
 
-  const handleMonthChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const month = e.target.value;
-    setDraft((prev) => ({
-      ...prev,
-      date_from: month ? `${month}-01` : "",
-      date_to: month ? lastDayOfMonth(month) : "",
-    }));
+  const applyDates = (from: string, to: string) => {
+    const next = { ...draft, date_from: from, date_to: to };
+    setDraft(next);
+    onApply(next);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -88,65 +82,83 @@ export default function FilterBar({ onApply, initialValues, onExportPdf, exporti
   };
 
   const handleClear = () => {
-    setDraft(EMPTY);
-    onApply(EMPTY);
+    const cleared = { ...EMPTY_FILTERS, sort: draft.sort, order: draft.order };
+    setDraft(cleared);
+    onApply(cleared);
   };
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="rounded-lg border border-gray-200 bg-white p-4 shadow-xs"
-    >
-      <div className="space-y-5">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-gray-600">
-              Bank
-            </label>
-            <select
-              value={draft.bank}
-              onChange={set("bank")}
-              className={inputClass}
+    <form onSubmit={handleSubmit} className="rounded-lg border border-gray-200 bg-white p-4 shadow-xs print:hidden" aria-label="Filter expenses">
+      {/* Period presets: one click applies */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-gray-700">Period</span>
+        {presets(years).map((p) => {
+          const active = draft.date_from === p.from && draft.date_to === p.to;
+          return (
+            <button
+              key={p.label}
+              type="button"
+              aria-pressed={active}
+              onClick={() => applyDates(p.from, p.to)}
+              className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                active ? "border-blue-600 bg-blue-600 text-white" : "border-gray-300 bg-white text-gray-700 hover:border-blue-400"
+              }`}
             >
-              <option value="">All banks</option>
-              {banks.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
-          </div>
+              {p.label}
+            </button>
+          );
+        })}
+      </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-gray-600">
-              Category
-            </label>
-            <select
-              value={draft.category}
-              onChange={set("category")}
-              className={inputClass}
-            >
-              <option value="">All categories</option>
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-              {!categories.includes("Other") && (
-                <option value="Other">Other</option>
-              )}
-            </select>
-          </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Field label="Description" className="lg:col-span-2">
+          <input type="search" value={draft.description} onChange={set("description")} placeholder="Search description…" className={inputClass} />
+        </Field>
+        <Field label="Category">
+          <select value={draft.category} onChange={set("category")} className={inputClass}>
+            <option value="">All categories</option>
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+            {!categories.includes("Other") && <option value="Other">Other</option>}
+          </select>
+        </Field>
+        <Field label="Bank">
+          <select value={draft.bank} onChange={set("bank")} className={inputClass}>
+            <option value="">All banks</option>
+            {banks.map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Month">
+          <input
+            type="month"
+            value={monthValue}
+            onChange={(e) => {
+              const month = e.target.value;
+              const b = month ? monthBounds(month) : { from: "", to: "" };
+              setDraft((prev) => ({ ...prev, date_from: b.from, date_to: b.to }));
+            }}
+            className={inputClass}
+          />
+        </Field>
+        <Field label="From">
+          <input type="date" value={draft.date_from} onChange={set("date_from")} className={inputClass} />
+        </Field>
+        <Field label="To">
+          <input type="date" value={draft.date_to} onChange={set("date_to")} className={inputClass} />
+        </Field>
+      </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-gray-600">
-              Property
-            </label>
-            <select
-              value={draft.property_id}
-              onChange={set("property_id")}
-              className={inputClass}
-            >
+      {showMore && (
+        <div id="more-filters" className="mt-4 grid grid-cols-1 gap-4 border-t border-gray-100 pt-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Property">
+            <select value={draft.property_id} onChange={set("property_id")} className={inputClass}>
               <option value="">All properties</option>
               {properties.map((p) => (
                 <option key={p.id} value={String(p.id)}>
@@ -154,17 +166,9 @@ export default function FilterBar({ onApply, initialValues, onExportPdf, exporti
                 </option>
               ))}
             </select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-gray-600">
-              Vehicle
-            </label>
-            <select
-              value={draft.vehicle_id}
-              onChange={set("vehicle_id")}
-              className={inputClass}
-            >
+          </Field>
+          <Field label="Vehicle">
+            <select value={draft.vehicle_id} onChange={set("vehicle_id")} className={inputClass}>
               <option value="">All vehicles</option>
               {vehicles.map((v) => (
                 <option key={v.id} value={String(v.id)}>
@@ -172,128 +176,62 @@ export default function FilterBar({ onApply, initialValues, onExportPdf, exporti
                 </option>
               ))}
             </select>
-          </div>
-        </div>
-
-        {/* Kept as one unit so Month, From, and To are always adjacent regardless of viewport width */}
-        <div className="rounded-md border border-gray-100 bg-gray-50/80 p-3">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-600">
-                Month
-              </label>
+          </Field>
+          <Field label="Amount from" hint="Net amount; refunds are negative">
+            <input type="number" inputMode="decimal" step="0.01" value={draft.amount_min} onChange={set("amount_min")} placeholder="e.g. 100" className={inputClass} />
+          </Field>
+          <Field label="Amount to">
+            <input type="number" inputMode="decimal" step="0.01" value={draft.amount_max} onChange={set("amount_max")} placeholder="e.g. 500" className={inputClass} />
+          </Field>
+          <Field label="Comments" className="lg:col-span-2">
+            <input type="search" value={draft.comments} onChange={set("comments")} placeholder="Search comments…" className={inputClass} />
+          </Field>
+          <div className="flex flex-col justify-end gap-2 lg:col-span-2">
+            <label className="flex items-center gap-2 text-sm text-gray-800">
               <input
-                type="month"
-                value={monthValue}
-                onChange={handleMonthChange}
-                className={inputClass}
+                type="checkbox"
+                checked={draft.uncategorized}
+                onChange={(e) => setDraft((prev) => ({ ...prev, uncategorized: e.target.checked }))}
+                className="h-4 w-4 rounded-sm border-gray-300 accent-blue-600"
               />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-600">
-                From
-              </label>
-              <input
-                type="date"
-                value={draft.date_from}
-                onChange={set("date_from")}
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-600">
-                To
-              </label>
-              <input
-                type="date"
-                value={draft.date_to}
-                onChange={set("date_to")}
-                className={inputClass}
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-gray-600">
-              Description
+              Uncategorized only (no category or “Other”)
             </label>
-            <input
-              type="text"
-              value={draft.description}
-              onChange={set("description")}
-              placeholder="Search description…"
-              className={inputClass}
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-gray-600">
-              Comments
-            </label>
-            <input
-              type="text"
-              value={draft.comments}
-              onChange={set("comments")}
-              placeholder="Search comments…"
-              className={inputClass}
-            />
-          </div>
-
-          <div className="flex items-center gap-2 pt-5">
-            <input
-              id="overridden_only"
-              type="checkbox"
-              checked={draft.overridden_only}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, overridden_only: e.target.checked }))
-              }
-              className="h-4 w-4 rounded-sm border-gray-300 text-blue-600 focus:ring-blue-500"
-            />
-            <label htmlFor="overridden_only" className="text-sm text-gray-700">
+            <label className="flex items-center gap-2 text-sm text-gray-800">
+              <input
+                type="checkbox"
+                checked={draft.overridden_only}
+                onChange={(e) => setDraft((prev) => ({ ...prev, overridden_only: e.target.checked }))}
+                className="h-4 w-4 rounded-sm border-gray-300 accent-blue-600"
+              />
               Manually edited only
             </label>
           </div>
         </div>
-      </div>
+      )}
 
-      <div className="mt-4 flex items-center justify-end gap-3">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
-          onClick={handleClear}
-          className="text-sm text-gray-500 underline underline-offset-2 hover:text-gray-700"
+          onClick={() => setShowMore((v) => !v)}
+          aria-expanded={showMore}
+          aria-controls="more-filters"
+          className="text-sm font-medium text-blue-700 hover:underline"
         >
-          Clear
+          {showMore ? "Fewer filters" : "More filters"}
         </button>
-        {onExportPdf && (
-          <button
-            type="button"
-            onClick={onExportPdf}
-            disabled={exporting}
-            className="flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
-          >
-            {exporting ? (
-              <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-              </svg>
-            ) : (
-              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3M3 17v3a1 1 0 001 1h16a1 1 0 001-1v-3" />
-              </svg>
-            )}
-            {exporting ? "Exporting…" : "Export PDF"}
-          </button>
-        )}
-        <button
-          type="submit"
-          className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-        >
-          Apply Filters
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="ghost" onClick={handleClear}>
+            Clear all
+          </Button>
+          {onExportPdf && (
+            <Button onClick={onExportPdf} disabled={exporting}>
+              {exporting ? "Exporting…" : "Export PDF"}
+            </Button>
+          )}
+          <Button type="submit" variant="primary">
+            Apply filters
+          </Button>
+        </div>
       </div>
     </form>
   );

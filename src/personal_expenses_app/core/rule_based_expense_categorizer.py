@@ -161,6 +161,16 @@ RULE_BASED_CATEGORIES: dict[str, list[str]] = {
     "Papas": ["GRACIELA,CARDENAS/QUINTERO"],
 }
 
+# What each category is, for dashboards and KPIs: spending, income, or money moving between
+# the user's own accounts. A category not listed here is spending. "Real State" mixes rent
+# received with property costs, so dashboards split it by debit and credit; as a whole it is income.
+CATEGORY_KINDS = ("expense", "income", "transfer")
+DEFAULT_CATEGORY_KINDS: dict[str, str] = {
+    "Income": "income",
+    "Real State": "income",
+    "Transfers": "transfer",
+}
+
 
 class RuleBasedExpenseCategorizer:
     def __init__(self, categories: dict[str, list[str]] | None = None):

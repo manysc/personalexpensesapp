@@ -1,5 +1,10 @@
 "use client";
 
+import { PageHeader } from "@/components/ui/States";
+import { useToast } from "@/components/ui/Toast";
+import { monthBounds } from "@/lib/period";
+import type { CoverageResponse } from "@/types/expense";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 const MONTHS = [
@@ -33,8 +38,14 @@ function emptyMonthSets(): MonthSet {
   return { citi: new Set(), wellsfargo: new Set(), chase: new Set(), banamex: new Set() };
 }
 
+const CURRENT_YEAR = String(new Date().getFullYear());
+
 export default function ImportPage() {
-  const [year, setYear] = useState("2026");
+  const toast = useToast();
+  const [year, setYear] = useState(CURRENT_YEAR);
+  const [dataYears, setDataYears] = useState<string[]>([]);
+  // What the last run or check covered, for the follow-up links under the output.
+  const [lastRun, setLastRun] = useState<{ kind: "run" | "check"; from: string; to: string } | null>(null);
   const [selectedMonths, setSelectedMonths] = useState<MonthSet>(emptyMonthSets);
   const [availableFiles, setAvailableFiles] = useState<MonthSet>(emptyMonthSets);
   // Year that availableFiles was loaded for; the files are loading while it differs from `year`.
@@ -72,6 +83,22 @@ export default function ImportPage() {
     return () => { cancelled = true; };
   }, [year, validYear]);
 
+  // Years that already have transactions, for the year picker.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/expenses/coverage")
+      .then((r) => (r.ok ? (r.json() as Promise<CoverageResponse>) : null))
+      .then((c) => {
+        if (!cancelled && c) setDataYears(c.years.map((y) => y.year));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const yearOptions = Array.from(new Set([CURRENT_YEAR, String(Number(CURRENT_YEAR) - 1), ...dataYears])).sort().reverse();
+
   // Auto-scroll output
   useEffect(() => {
     if (outputRef.current) outputRef.current.scrollTop = outputRef.current.scrollHeight;
@@ -86,10 +113,11 @@ export default function ImportPage() {
     });
   }
 
+  // Checking a bank selects the months that have a statement (there's nothing to import in the others).
   function toggleBank(bank: BankKey, checked: boolean) {
     setSelectedMonths((prev) => ({
       ...prev,
-      [bank]: checked ? new Set(MONTHS) : new Set<string>(),
+      [bank]: checked ? new Set(availableFiles[bank]) : new Set<string>(),
     }));
   }
 
@@ -111,8 +139,9 @@ export default function ImportPage() {
       // Mark file as available and auto-select the month for the run
       setAvailableFiles((prev) => ({ ...prev, [bank]: new Set([...prev[bank], month]) }));
       setSelectedMonths((prev) => ({ ...prev, [bank]: new Set([...prev[bank], month]) }));
+      toast.success(`Uploaded the ${BANKS.find((b) => b.key === bank)?.label} ${MONTH_LABELS[month]} ${year} statement. It’s selected for the next run.`);
     } catch (err) {
-      alert(`Upload failed for ${bank} ${month}: ${String(err)}`);
+      toast.error(`Upload failed for ${BANKS.find((b) => b.key === bank)?.label} ${MONTH_LABELS[month]} ${year} (${String(err)}). Check that it’s a PDF and try again.`);
     } finally {
       setUploading((prev) => ({ ...prev, [uploadKey]: false }));
     }
@@ -122,6 +151,10 @@ export default function ImportPage() {
     setRunning(true);
     setOutput("");
     setHasError(false);
+    const picked = BANKS.flatMap((b) => Array.from(selectedMonths[b.key])).map((m) => MONTHS.indexOf(m) + 1);
+    const first = String(Math.min(...picked)).padStart(2, "0");
+    const last = String(Math.max(...picked)).padStart(2, "0");
+    setLastRun({ kind: "run", from: monthBounds(`${year}-${first}`).from, to: monthBounds(`${year}-${last}`).to });
     const body = {
       year,
       citi_months: Array.from(selectedMonths.citi),
@@ -154,6 +187,7 @@ export default function ImportPage() {
       setHasError(true);
     } finally {
       setRunning(false);
+      window.dispatchEvent(new Event("action-items-changed"));
     }
   }
 
@@ -163,6 +197,7 @@ export default function ImportPage() {
     setChecking(true);
     setOutput("");
     setHasError(false);
+    setLastRun({ kind: "check", from: `${year}-01-01`, to: `${year}-12-31` });
     try {
       const res = await fetch(`/api/reconciliation/${year}`, { method: "POST" });
       if (!res.ok) {
@@ -177,7 +212,7 @@ export default function ImportPage() {
         "",
         incomplete.length === 0
           ? `All ${checks.length} statement(s) add up to their printed totals and are fully stored.`
-          : `WARNING: ${incomplete.length} of ${checks.length} statement(s) need follow-up. See Action Items on the dashboard.`,
+          : `WARNING: ${incomplete.length} of ${checks.length} statement(s) need follow-up. See Action Items on Home.`,
       );
       setOutput(lines.join("\n"));
       if (checks.some((c) => c.summary.startsWith("ERROR:"))) setHasError(true);
@@ -186,6 +221,7 @@ export default function ImportPage() {
       setHasError(true);
     } finally {
       setChecking(false);
+      window.dispatchEvent(new Event("action-items-changed"));
     }
   }
 
@@ -193,21 +229,37 @@ export default function ImportPage() {
   const hasWarning = !hasError && (output ?? "").includes("WARNING:");
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      <h1 className="text-2xl font-semibold text-gray-800">Import Expenses</h1>
+    <div className="space-y-6">
+      <PageHeader
+        title="Import statements"
+        description="1. Upload each month’s PDF  ·  2. Select the months to import  ·  3. Run the import  ·  4. Check the statements add up"
+      />
 
       {/* Year */}
       <div className="flex items-center gap-3">
-        <label className="text-sm font-medium text-gray-700 w-16">Year</label>
-        <input
-          type="text"
+        <label htmlFor="import-year" className="text-sm font-medium text-gray-800">
+          Year
+        </label>
+        <select
+          id="import-year"
           value={year}
-          onChange={(e) => setYear(e.target.value)}
+          onChange={(e) => {
+            setYear(e.target.value);
+            setSelectedMonths(emptyMonthSets());
+          }}
           disabled={busy}
-          className="border border-gray-300 rounded-sm px-3 py-1.5 text-sm w-28 focus:outline-hidden focus:ring-2 focus:ring-blue-400 disabled:bg-gray-100"
-        />
+          className="rounded-sm border border-gray-300 bg-white px-3 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-400 disabled:bg-gray-100"
+        >
+          {yearOptions.map((y) => (
+            <option key={y} value={y}>
+              {y}
+            </option>
+          ))}
+        </select>
         {loadingFiles && (
-          <span className="text-xs text-gray-400 animate-pulse">Loading statements…</span>
+          <span role="status" className="text-xs text-gray-600 animate-pulse">
+            Loading statements…
+          </span>
         )}
       </div>
 
@@ -216,7 +268,7 @@ export default function ImportPage() {
         {BANKS.map(({ key, label }) => {
           const selected = selectedMonths[key];
           const available = availableFiles[key];
-          const allChecked = selected.size === MONTHS.length;
+          const allChecked = available.size > 0 ? [...available].every((m) => selected.has(m)) : selected.size === MONTHS.length;
           const someChecked = selected.size > 0 && !allChecked;
 
           return (
@@ -229,7 +281,8 @@ export default function ImportPage() {
                   checked={allChecked}
                   ref={(el) => { if (el) el.indeterminate = someChecked; }}
                   onChange={(e) => toggleBank(key, e.target.checked)}
-                  disabled={busy}
+                  disabled={busy || available.size === 0}
+                  title={available.size === 0 ? "No statements uploaded for this year yet" : "Select every month that has a statement"}
                   className="w-4 h-4 accent-blue-600"
                 />
                 <label
@@ -239,18 +292,18 @@ export default function ImportPage() {
                   {label}
                 </label>
                 {selected.size > 0 && (
-                  <span className="text-xs text-gray-400">({selected.size} selected)</span>
+                  <span className="text-xs text-gray-600">({selected.size} selected)</span>
                 )}
                 {available.size > 0 && (
                   <>
                     <span className="text-xs text-gray-300">·</span>
-                    <span className="text-xs text-gray-400">
+                    <span className="text-xs text-gray-600">
                       {available.size} file{available.size !== 1 ? "s" : ""} available
                     </span>
                     <button
                       onClick={() => selectAvailable(key)}
                       disabled={busy}
-                      className="text-xs text-blue-500 hover:text-blue-700 disabled:text-gray-300"
+                      className="text-xs font-medium text-blue-700 hover:underline disabled:text-gray-400"
                     >
                       Select available
                     </button>
@@ -259,7 +312,7 @@ export default function ImportPage() {
               </div>
 
               {/* Month grid: 6 columns × 2 rows */}
-              <div className="grid grid-cols-6 gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
                 {MONTHS.map((month) => {
                   const isAvailable = available.has(month);
                   const isUploading = !!uploading[`${key}-${month}`];
@@ -289,18 +342,21 @@ export default function ImportPage() {
                       {/* Status + action buttons */}
                       <div className="flex items-center gap-1">
                         {isAvailable ? (
-                          <span className="text-green-500 leading-none" title="Statement available">●</span>
+                          <span className="leading-none font-medium text-green-800">
+                            <span aria-hidden>● </span>PDF
+                          </span>
                         ) : (
-                          <span className="text-gray-300 leading-none" title="No statement">○</span>
+                          <span className="leading-none text-gray-600">No file</span>
                         )}
 
                         {/* Upload */}
                         <label
                           title={`Upload ${label} ${MONTH_LABELS[month]} statement`}
-                          className={`ml-auto cursor-pointer ${
-                            isUploading ? "opacity-50 pointer-events-none" : "text-gray-400 hover:text-blue-500"
+                          className={`ml-auto cursor-pointer rounded-sm p-0.5 focus-within:ring-2 focus-within:ring-blue-400 ${
+                            isUploading ? "opacity-50 pointer-events-none" : "text-gray-600 hover:text-blue-700"
                           }`}
                         >
+                          <span className="sr-only">{`${isAvailable ? "Replace" : "Upload"} ${label} ${MONTH_LABELS[month]} statement`}</span>
                           <input
                             type="file"
                             accept=".pdf"
@@ -332,7 +388,8 @@ export default function ImportPage() {
                               target="_blank"
                               rel="noopener noreferrer"
                               title={`View ${label} ${MONTH_LABELS[month]} statement`}
-                              className="text-gray-400 hover:text-blue-500"
+                              aria-label={`View ${label} ${MONTH_LABELS[month]} statement`}
+                              className="text-gray-600 hover:text-blue-700"
                             >
                               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -343,7 +400,8 @@ export default function ImportPage() {
                               href={`/api/statements/${key}/${year}/${month}`}
                               download
                               title={`Download ${label} ${MONTH_LABELS[month]} statement`}
-                              className="text-gray-400 hover:text-blue-500"
+                              aria-label={`Download ${label} ${MONTH_LABELS[month]} statement`}
+                              className="text-gray-600 hover:text-blue-700"
                             >
                               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
@@ -374,7 +432,7 @@ export default function ImportPage() {
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
             </svg>
           )}
-          {running ? "Running…" : "Run Pipeline"}
+          {running ? "Importing…" : "Run import"}
         </button>
         <button
           onClick={handleCheck}
@@ -408,7 +466,21 @@ export default function ImportPage() {
                     : "Completed"}
               </span>
             )}
-            {busy && <span className="text-xs text-gray-400 animate-pulse">live</span>}
+            {busy && <span className="text-xs text-gray-600 animate-pulse">live</span>}
+            {!busy && lastRun && (
+              <span className="ml-auto flex flex-wrap gap-3 text-xs font-medium">
+                {lastRun.kind === "run" && (
+                  <Link href={`/expenses?date_from=${lastRun.from}&date_to=${lastRun.to}`} className="text-blue-700 hover:underline">
+                    Review the imported months →
+                  </Link>
+                )}
+                {(hasWarning || hasError) && (
+                  <Link href="/#actions" className="text-blue-700 hover:underline">
+                    Open Action Items →
+                  </Link>
+                )}
+              </span>
+            )}
           </div>
           <pre
             ref={outputRef}

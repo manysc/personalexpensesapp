@@ -23,7 +23,9 @@ Imports monthly statements, categorizes transactions, and tracks expenses, recei
 - `app/*/page.tsx` → pages: `/` (Home dashboard: personal spending), `/business` (Business dashboard: rental properties, i.e. property-linked rows plus all `Real State`; both are `components/SpendingDashboard.tsx` with a `scope`), `/expenses`, `/expenses/[id]`, `/categories`, `/charts`, `/import`, `/rentals`, `/vehicles`.
 - `app/api/**/route.ts` → server-side proxies to FastAPI through `API_URL`.
 - `app/api/chat/route.ts` → builds context from backend data and streams the reply from Ollama.
-- `components/*` → `ExpensesTable`, `FilterBar`, `BulkEditBar`, `CategoryEditor`, `ChatWidget`, `ActionList`, `RentalPropertyEditor`, `AddExpenseModal`, and others.
+- `components/*` → `SpendingDashboard` (shell) with `components/dashboard/*` (period control, year-over-year, cash flow, category movers, heatmap, year table, property NOI), `ExpensesTable`, `FilterBar`, `BulkEditBar`, `ChatWidget`, `ActionList`, `AddExpenseModal`, `ExpenseDetailCard`, `NavLinks`, `DueBadge`.
+- `components/ui/*` → shared primitives: `Modal`, `ConfirmDialog`, `Toast` (`useToast`), `Field`, `Button`, `StatCard`, `SegmentedControl`, `States`.
+- `lib/*` → `format.ts` (money, dates), `period.ts` (string date math, dashboard periods), `dashboard.ts` (KPI math), `categoryColors.ts` (chart palette), `expenseFilters.ts` (list filters ↔ URL), `lookups.ts` (cached categories/properties/vehicles/banks).
 - `types/expense.ts` → shared TypeScript types.
 
 **Ops**
@@ -39,7 +41,7 @@ Imports monthly statements, categorizes transactions, and tracks expenses, recei
 
 | Area | Routes |
 |---|---|
-| Expenses | `GET`, `POST /expenses` (409 on a duplicate)<br>`GET`, `PATCH`, `DELETE /expenses/{expense_id}`<br>`PATCH /expenses/{expense_id}/category`<br>`POST /expenses/bulk-update`<br>`GET /expenses/comments`, `/expenses/summary`, `/expenses/property-summary` |
+| Expenses | `GET`, `POST /expenses` (409 on a duplicate)<br>`GET`, `PATCH`, `DELETE /expenses/{expense_id}`<br>`PATCH /expenses/{expense_id}/category`<br>`POST /expenses/bulk-update`<br>`GET /expenses/comments`, `/expenses/summary` (rows also carry `debits`, `credits`), `/expenses/property-summary`, `/expenses/coverage` (months with data, latest date per month, years)<br>`GET /expenses` filters: `bank`, `category`, `date_from`/`date_to`, `description`, `comments`, `property_id`, `vehicle_id`, `overridden_only`, `uncategorized`, `kind`, `amount_min`/`amount_max`; `sort` = `date`, `amount`, `description`, `category`; `order` = `asc`, `desc` |
 | Receipts | `POST`, `GET` (`?inline=`), `DELETE /expenses/{expense_id}/receipt` |
 | Action items | `GET /expenses/action-items` (`?include_resolved=`)<br>`POST /expenses/action-items/{item_id}/resolve`<br>`POST /expenses/action-items/{item_id}/load` (statement "not in app" items) |
 | Categories | `GET`, `POST /categories`<br>`PUT`, `DELETE /categories/{category_id}`<br>`POST /categories/seed`<br>`GET /banks` |
@@ -53,8 +55,8 @@ Imports monthly statements, categorizes transactions, and tracks expenses, recei
 
 **Database** (Postgres; compose creates DB `expensesassistant`; models at the top of `api/app.py`):
 - `all_expenses` → unique constraint `uix_expense_natural_key` on (date, bank, description, debit, credit). Other columns: `category`, `overridden`, `comments`, `property_id`, `vehicle_id`, `balanced_date`, `receipt_filename`, `amortize_months`, `amortize_start_date`.
-- `categories` → `name` unique; `keywords` is a JSON array stored as text.
-- `rental_properties` → `alias`, `address`, `tenant`, `lease_renewal_date`, `payment_day`.
+- `categories` → `name` unique; `keywords` is a JSON array stored as text; `kind` = `expense` | `income` | `transfer`.
+- `rental_properties` → `alias`, `address`, `tenant`, `lease_renewal_date`, `payment_day`, `monthly_rent` (expected rent, for collection rate).
 - `vehicles`, `vehicle_services`.
 - `action_items` → `action_key` unique; `status` is `open` or `resolved`.
 - Dates are stored as strings (`YYYY-MM-DD`). There is no Alembic.
@@ -87,7 +89,7 @@ Imports monthly statements, categorizes transactions, and tracks expenses, recei
 - `uv sync`
 - `docker compose up -d postgres seaweedfs`
 - `$env:S3_ENDPOINT_URL="http://localhost:8333"; uv run python -m personal_expenses_app.serve` (uvicorn with `--reload`, plus backups when it stops)
-- `uv run --with pytest pytest tests` (only file: `tests/test_rule_based_expense_categorizer.py`)
+- `uv run --with pytest pytest tests` (the database tests, e.g. `test_dashboard_api.py`, run only with `TEST_DATABASE_URL` set)
 - `cd frontend; npm install; npm run dev`, plus `npm run lint` and `npm run build`. The frontend has no test suite.
 
 ## Where to look

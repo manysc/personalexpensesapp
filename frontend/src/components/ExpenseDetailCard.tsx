@@ -1,9 +1,14 @@
 "use client";
 
 import AddExpenseModal from "@/components/AddExpenseModal";
-import type { Category, Expense, RentalProperty, Vehicle } from "@/types/expense";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { useToast } from "@/components/ui/Toast";
+import { isUncategorized } from "@/lib/expenseFilters";
+import { useLookup } from "@/lib/lookups";
+import type { Expense } from "@/types/expense";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 interface Props {
   expense: Expense;
@@ -51,8 +56,17 @@ function formatAmortizationSummary(
   return `${months} months, ${startLabel} – ${endLabel} (~$${monthly.toFixed(2)}/mo)`;
 }
 
+/** The merchant-ish start of a description, to search for the same payee. */
+function similarText(description: string): string {
+  const words = description.replace(/\s+\(\d+\)$/, "").split(/\s+/).filter(Boolean);
+  return words.slice(0, Math.min(2, words.length)).join(" ");
+}
+
 export default function ExpenseDetailCard({ expense, staticFields }: Props) {
   const router = useRouter();
+  const toast = useToast();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmRemoveReceipt, setConfirmRemoveReceipt] = useState(false);
   const [overridden, setOverridden] = useState(expense.overridden);
   const isCash = expense.bank === "cash";
 
@@ -95,29 +109,9 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [receiptError, setReceiptError] = useState<string | null>(null);
 
-  // Options loaded once when entering edit mode
-  const [categories, setCategories] = useState<string[]>([]);
-  const [properties, setProperties] = useState<RentalProperty[]>([]);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-
-  useEffect(() => {
-    fetch("/api/rental-properties")
-      .then((r) => r.json() as Promise<RentalProperty[]>)
-      .then(setProperties)
-      .catch(() => setProperties([]));
-    fetch("/api/vehicles")
-      .then((r) => r.json() as Promise<Vehicle[]>)
-      .then(setVehicles)
-      .catch(() => setVehicles([]));
-  }, []);
-
-  useEffect(() => {
-    if (!editing) return;
-    fetch("/api/categories")
-      .then((r) => r.json() as Promise<Category[]>)
-      .then((data) => setCategories(data.map((c) => c.name)))
-      .catch(() => setCategories([]));
-  }, [editing]);
+  const categories = useLookup("categories").map((c) => c.name);
+  const properties = useLookup("rental-properties");
+  const vehicles = useLookup("vehicles");
 
   function handleEdit() {
     setDraftDebit(debit != null ? String(debit) : "");
@@ -139,16 +133,16 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
   }
 
   async function handleDelete() {
-    if (!window.confirm(`Delete expense #${expense.id}? This cannot be undone.`)) return;
     setDeleting(true);
     setError(null);
     try {
       const res = await fetch(`/api/expenses/${expense.id}`, { method: "DELETE" });
       if (!res.ok && res.status !== 204) throw new Error(`Error ${res.status}: ${res.statusText}`);
-      router.push("/");
+      toast.success(`Deleted “${expense.description}”.`);
+      router.push("/expenses");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete");
       setDeleting(false);
+      throw err;
     }
   }
 
@@ -187,6 +181,7 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
       setAmortizeStartDate(updated.amortize_start_date ?? "");
       setOverridden(updated.overridden);
       setEditing(false);
+      toast.success("Saved. This expense is now marked as edited, so imports won’t change it.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save");
     } finally {
@@ -209,6 +204,7 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
       if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
       const updated: Expense = await res.json();
       setReceiptFilename(updated.receipt_filename ?? null);
+      toast.success("Receipt attached.");
     } catch (err) {
       setReceiptError(err instanceof Error ? err.message : "Failed to upload receipt");
     } finally {
@@ -218,13 +214,14 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
   }
 
   async function handleReceiptDelete() {
-    if (!window.confirm("Remove the receipt? This cannot be undone.")) return;
+    setConfirmRemoveReceipt(false);
     setUploadingReceipt(true);
     setReceiptError(null);
     try {
       const res = await fetch(`/api/expenses/${expense.id}/receipt`, { method: "DELETE" });
       if (!res.ok && res.status !== 204) throw new Error(`Error ${res.status}: ${res.statusText}`);
       setReceiptFilename(null);
+      toast.success("Receipt removed.");
     } catch (err) {
       setReceiptError(err instanceof Error ? err.message : "Failed to remove receipt");
     } finally {
@@ -243,10 +240,10 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
       <div className="px-6 py-5 border-b border-gray-200">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h1 className="text-xl font-semibold text-gray-900">Expense Details</h1>
-            <p className="mt-1 text-sm text-gray-500">ID #{expense.id}</p>
+            <h1 className="text-xl font-semibold text-gray-900">Expense details</h1>
+            <p className="mt-1 text-sm text-gray-600">ID #{expense.id}</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3">
             {overridden && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">
                 <svg
@@ -266,7 +263,7 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
               disabled={editing || deleting}
               className="rounded-sm border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
             >
-              Add expense
+              Add another
             </button>
             {!editing && (
               <button
@@ -279,7 +276,7 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
             )}
             {!editing && (
               <button
-                onClick={handleDelete}
+                onClick={() => setConfirmDelete(true)}
                 disabled={deleting}
                 className="rounded-sm border border-red-300 px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
               >
@@ -294,14 +291,14 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
       <dl className="divide-y divide-gray-100">
         {staticFields.map(({ label, value }) => (
           <div key={label} className="px-6 py-4 grid grid-cols-3 gap-4">
-            <dt className="text-sm font-medium text-gray-500">{label}</dt>
+            <dt className="text-sm font-medium text-gray-600">{label}</dt>
             <dd className="text-sm text-gray-900 col-span-2 wrap-break-word">{value}</dd>
           </div>
         ))}
 
         {/* Debit */}
         <div className="px-6 py-4 grid grid-cols-3 gap-4 items-center">
-          <dt className="text-sm font-medium text-gray-500">Debit</dt>
+          <dt className="text-sm font-medium text-gray-600">Debit</dt>
           <dd className="col-span-2">
             {editing && isCash ? (
               <input
@@ -313,14 +310,19 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
                 disabled={saving}
               />
             ) : (
-              <span className="text-sm text-gray-900">{formatAmount(debit)}</span>
+              <span className="text-sm text-gray-900">
+                {formatAmount(debit)}
+                {editing && !isCash && (
+                  <span className="ml-2 text-xs text-gray-600">From the bank statement; only cash entries can change amounts.</span>
+                )}
+              </span>
             )}
           </dd>
         </div>
 
         {/* Credit */}
         <div className="px-6 py-4 grid grid-cols-3 gap-4 items-center">
-          <dt className="text-sm font-medium text-gray-500">Credit</dt>
+          <dt className="text-sm font-medium text-gray-600">Credit</dt>
           <dd className="col-span-2">
             {editing && isCash ? (
               <input
@@ -332,14 +334,19 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
                 disabled={saving}
               />
             ) : (
-              <span className="text-sm text-gray-900">{formatAmount(credit)}</span>
+              <span className="text-sm text-gray-900">
+                {formatAmount(credit)}
+                {editing && !isCash && (
+                  <span className="ml-2 text-xs text-gray-600">From the bank statement; only cash entries can change amounts.</span>
+                )}
+              </span>
             )}
           </dd>
         </div>
 
         {/* Category */}
         <div className="px-6 py-4 grid grid-cols-3 gap-4 items-center">
-          <dt className="text-sm font-medium text-gray-500">Category</dt>
+          <dt className="text-sm font-medium text-gray-600">Category</dt>
           <dd className="col-span-2">
             {editing ? (
               <select
@@ -354,14 +361,28 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
                 ))}
               </select>
             ) : (
-              <span className="text-sm text-gray-900">{category || "—"}</span>
+              <span className="flex flex-wrap items-center gap-2 text-sm text-gray-900">
+                {isUncategorized(category || null) ? (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+                    {category === "Other" ? "Other · uncategorized" : "Uncategorized"}
+                  </span>
+                ) : (
+                  category
+                )}
+                <Link
+                  href={`/expenses?description=${encodeURIComponent(similarText(expense.description))}`}
+                  className="text-xs font-medium text-blue-700 hover:underline"
+                >
+                  Find similar transactions
+                </Link>
+              </span>
             )}
           </dd>
         </div>
 
         {/* Rental Property */}
         <div className="px-6 py-4 grid grid-cols-3 gap-4 items-center">
-          <dt className="text-sm font-medium text-gray-500">Rental Property</dt>
+          <dt className="text-sm font-medium text-gray-600">Rental Property</dt>
           <dd className="col-span-2">
             {editing ? (
               <select
@@ -387,7 +408,7 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
 
         {/* Vehicle */}
         <div className="px-6 py-4 grid grid-cols-3 gap-4 items-center">
-          <dt className="text-sm font-medium text-gray-500">Vehicle</dt>
+          <dt className="text-sm font-medium text-gray-600">Vehicle</dt>
           <dd className="col-span-2">
             {editing ? (
               <select
@@ -413,7 +434,7 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
 
         {/* Comments */}
         <div className="px-6 py-4 grid grid-cols-3 gap-4 items-start">
-          <dt className="text-sm font-medium text-gray-500">Comments</dt>
+          <dt className="text-sm font-medium text-gray-600">Comments</dt>
           <dd className="col-span-2">
             {editing ? (
               <textarea
@@ -434,7 +455,7 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
 
         {/* Balanced Date */}
         <div className="px-6 py-4 grid grid-cols-3 gap-4 items-center">
-          <dt className="text-sm font-medium text-gray-500">Balanced Date</dt>
+          <dt className="text-sm font-medium text-gray-600">Balanced Date</dt>
           <dd className="col-span-2">
             {editing ? (
               <input
@@ -454,7 +475,7 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
 
         {/* Amortization */}
         <div className="px-6 py-4 grid grid-cols-3 gap-4 items-center">
-          <dt className="text-sm font-medium text-gray-500">Amortize</dt>
+          <dt className="text-sm font-medium text-gray-600">Amortize</dt>
           <dd className="col-span-2">
             {editing ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -487,7 +508,7 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
 
         {/* Receipt */}
         <div className="px-6 py-4 grid grid-cols-3 gap-4 items-start">
-          <dt className="text-sm font-medium text-gray-500">Receipt</dt>
+          <dt className="text-sm font-medium text-gray-600">Receipt</dt>
           <dd className="col-span-2">
             {receiptFilename ? (
               <div className="flex flex-wrap items-center gap-3">
@@ -513,14 +534,14 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
                   Replace
                   <input
                     type="file"
-                    className="hidden"
+                    className="sr-only"
                     accept="image/*,.pdf"
                     onChange={handleReceiptUpload}
                     disabled={uploadingReceipt}
                   />
                 </label>
                 <button
-                  onClick={handleReceiptDelete}
+                  onClick={() => setConfirmRemoveReceipt(true)}
                   disabled={uploadingReceipt}
                   className="text-sm text-red-600 hover:underline disabled:opacity-50"
                 >
@@ -529,12 +550,12 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
               </div>
             ) : (
               <div className="flex items-center gap-3">
-                <span className="text-sm text-gray-400">No receipt</span>
+                <span className="text-sm text-gray-600">No receipt</span>
                 <label className="cursor-pointer text-sm text-blue-600 hover:underline">
                   Upload
                   <input
                     type="file"
-                    className="hidden"
+                    className="sr-only"
                     accept="image/*,.pdf"
                     onChange={handleReceiptUpload}
                     disabled={uploadingReceipt}
@@ -578,6 +599,30 @@ export default function ExpenseDetailCard({ expense, staticFields }: Props) {
           <p className="text-sm text-red-600">{error}</p>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Delete this expense?"
+        message={
+          <p>
+            “{expense.description}” will be removed. If it came from a statement, the next import or statement check will report it as
+            “not in app”, where you can choose to keep it out. This can’t be undone.
+          </p>
+        }
+        confirmLabel="Delete expense"
+        destructive
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={handleDelete}
+      />
+      <ConfirmDialog
+        open={confirmRemoveReceipt}
+        title="Remove the receipt?"
+        message={<p>The attached file will be deleted. This can’t be undone.</p>}
+        confirmLabel="Remove receipt"
+        destructive
+        onCancel={() => setConfirmRemoveReceipt(false)}
+        onConfirm={handleReceiptDelete}
+      />
 
       {showAddModal && (
         <AddExpenseModal

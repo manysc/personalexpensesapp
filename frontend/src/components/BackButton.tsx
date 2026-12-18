@@ -7,9 +7,10 @@ export default function BackButton() {
   return (
     <button
       onClick={() => router.back()}
-      className="inline-flex items-center text-sm text-blue-600 hover:text-blue-800 hover:underline"
+      type="button"
+      className="inline-flex items-center text-sm font-medium text-blue-700 hover:text-blue-900 hover:underline"
     >
-      ← Back to expenses
+      ← Back
     </button>
   );
 }

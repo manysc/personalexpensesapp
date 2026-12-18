@@ -1,127 +1,143 @@
 "use client";
 
+import DueBadge from "@/components/DueBadge";
+import Button from "@/components/ui/Button";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import Field, { inputClass } from "@/components/ui/Field";
+import Modal from "@/components/ui/Modal";
+import { EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/ui/States";
+import { useToast } from "@/components/ui/Toast";
+import { formatDate } from "@/lib/format";
+import { invalidateLookup } from "@/lib/lookups";
+import { todayIso } from "@/lib/period";
 import type { Vehicle, VehicleRequest, VehicleService, VehicleServiceRequest } from "@/types/expense";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 const EMPTY_VEHICLE: VehicleRequest = { alias: "", make: "", model: "", year: new Date().getFullYear(), registration_due_date: null };
 const EMPTY_SERVICE: VehicleServiceRequest = { date: "", description: "", mileage: null };
 
-export default function VehiclesPage() {
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+interface ServicesState {
+  items: VehicleService[];
+  loading: boolean;
+  error: string | null;
+}
 
-  // Vehicle form state
-  const [showVehicleForm, setShowVehicleForm] = useState(false);
+async function readError(res: Response): Promise<string> {
+  const data = await res.json().catch(() => ({}));
+  return (data as { detail?: string }).detail ?? `Error ${res.status}`;
+}
+
+export default function VehiclesPage() {
+  const toast = useToast();
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [settled, setSettled] = useState<{ key: number; error: string | null } | null>(null);
+  const loading = settled?.key !== reloadKey;
+  const error = loading ? null : settled.error;
+
+  // Vehicle form
+  const [vehicleFormOpen, setVehicleFormOpen] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [vehicleForm, setVehicleForm] = useState<VehicleRequest>(EMPTY_VEHICLE);
   const [savingVehicle, setSavingVehicle] = useState(false);
   const [vehicleFormError, setVehicleFormError] = useState<string | null>(null);
-  const [confirmDeleteVehicleId, setConfirmDeleteVehicleId] = useState<number | null>(null);
+  const [vehicleToDelete, setVehicleToDelete] = useState<Vehicle | null>(null);
 
-  // Services state
-  const [expandedVehicleId, setExpandedVehicleId] = useState<number | null>(null);
-  const [services, setServices] = useState<Record<number, VehicleService[]>>({});
-  const [servicesLoading, setServicesLoading] = useState<Record<number, boolean>>({});
+  // Services, per vehicle; several can be open at once
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [services, setServices] = useState<Record<number, ServicesState>>({});
 
-  // Service form state
-  const [showServiceForm, setShowServiceForm] = useState(false);
+  // Service form: which vehicle it's for, and the record being edited (null = new)
+  const [serviceFor, setServiceFor] = useState<Vehicle | null>(null);
   const [editingService, setEditingService] = useState<VehicleService | null>(null);
   const [serviceForm, setServiceForm] = useState<VehicleServiceRequest>(EMPTY_SERVICE);
   const [savingService, setSavingService] = useState(false);
   const [serviceFormError, setServiceFormError] = useState<string | null>(null);
-  const [confirmDeleteService, setConfirmDeleteService] = useState<{ vehicleId: number; serviceId: number } | null>(null);
+  const [serviceToDelete, setServiceToDelete] = useState<{ vehicle: Vehicle; service: VehicleService } | null>(null);
 
-  // State changes only when the response arrives, so the mount effect can call it directly.
-  function fetchVehicles() {
+  useEffect(() => {
+    let cancelled = false;
     fetch("/api/vehicles")
       .then((res) => {
         if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
         return res.json() as Promise<Vehicle[]>;
       })
       .then((data) => {
+        if (cancelled) return;
         setVehicles(data);
-        setLoading(false);
+        setSettled({ key: reloadKey, error: null });
       })
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "Failed to load vehicles");
-        setLoading(false);
+        if (!cancelled) setSettled({ key: reloadKey, error: err instanceof Error ? err.message : "Failed to load vehicles" });
       });
-  }
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const reloadVehicles = () => {
+    invalidateLookup("vehicles");
+    setReloadKey((k) => k + 1);
+  };
 
   function loadServices(vehicleId: number) {
-    setServicesLoading((prev) => ({ ...prev, [vehicleId]: true }));
+    setServices((prev) => ({ ...prev, [vehicleId]: { items: prev[vehicleId]?.items ?? [], loading: true, error: null } }));
     fetch(`/api/vehicles/${vehicleId}/services`)
       .then((res) => {
         if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
         return res.json() as Promise<VehicleService[]>;
       })
       .then((data) => {
-        setServices((prev) => ({ ...prev, [vehicleId]: data }));
-        setServicesLoading((prev) => ({ ...prev, [vehicleId]: false }));
+        const sorted = [...data].sort((a, b) => b.date.localeCompare(a.date));
+        setServices((prev) => ({ ...prev, [vehicleId]: { items: sorted, loading: false, error: null } }));
       })
-      .catch(() => {
-        setServicesLoading((prev) => ({ ...prev, [vehicleId]: false }));
+      .catch((err: unknown) => {
+        setServices((prev) => ({
+          ...prev,
+          [vehicleId]: { items: prev[vehicleId]?.items ?? [], loading: false, error: err instanceof Error ? err.message : "Failed to load services" },
+        }));
       });
   }
 
-  function loadVehicles() {
-    setLoading(true);
-    setError(null);
-    fetchVehicles();
-  }
-
-  useEffect(() => {
-    fetchVehicles();
-  }, []);
-
   function toggleServices(vehicleId: number) {
-    if (expandedVehicleId === vehicleId) {
-      setExpandedVehicleId(null);
-    } else {
-      setExpandedVehicleId(vehicleId);
-      if (!services[vehicleId]) {
-        loadServices(vehicleId);
-      }
-    }
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(vehicleId)) next.delete(vehicleId);
+      else next.add(vehicleId);
+      return next;
+    });
+    if (!expanded.has(vehicleId) && !services[vehicleId]) loadServices(vehicleId);
   }
 
   // --- Vehicle CRUD ---
-  function openCreateVehicle() {
-    setEditingVehicle(null);
-    setVehicleForm(EMPTY_VEHICLE);
-    setVehicleFormError(null);
-    setShowVehicleForm(true);
-  }
-
-  function openEditVehicle(v: Vehicle) {
+  function openVehicleForm(v: Vehicle | null) {
     setEditingVehicle(v);
-    setVehicleForm({ alias: v.alias, make: v.make, model: v.model, year: v.year, registration_due_date: v.registration_due_date });
+    setVehicleForm(v ? { alias: v.alias, make: v.make, model: v.model, year: v.year, registration_due_date: v.registration_due_date } : EMPTY_VEHICLE);
     setVehicleFormError(null);
-    setShowVehicleForm(true);
+    setVehicleFormOpen(true);
   }
 
-  function closeVehicleForm() {
-    setShowVehicleForm(false);
-    setEditingVehicle(null);
-    setVehicleForm(EMPTY_VEHICLE);
-    setVehicleFormError(null);
-  }
+  const vehicleDirty =
+    vehicleFormOpen &&
+    JSON.stringify(vehicleForm) !==
+      JSON.stringify(
+        editingVehicle
+          ? {
+              alias: editingVehicle.alias,
+              make: editingVehicle.make,
+              model: editingVehicle.model,
+              year: editingVehicle.year,
+              registration_due_date: editingVehicle.registration_due_date,
+            }
+          : EMPTY_VEHICLE
+      );
 
   async function handleVehicleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!vehicleForm.alias.trim()) {
-      setVehicleFormError("Alias is required.");
-      return;
-    }
-    if (!vehicleForm.make.trim() || !vehicleForm.model.trim()) {
-      setVehicleFormError("Make and model are required.");
-      return;
-    }
-    if (!vehicleForm.year || vehicleForm.year < 1900 || vehicleForm.year > 2100) {
-      setVehicleFormError("Please enter a valid year.");
-      return;
-    }
+    if (!vehicleForm.alias.trim()) return setVehicleFormError("Alias is required.");
+    if (!vehicleForm.make.trim() || !vehicleForm.model.trim()) return setVehicleFormError("Make and model are required.");
+    if (!vehicleForm.year || vehicleForm.year < 1900 || vehicleForm.year > 2100) return setVehicleFormError("Enter a year between 1900 and 2100.");
     setSavingVehicle(true);
     setVehicleFormError(null);
     try {
@@ -132,19 +148,15 @@ export default function VehiclesPage() {
         year: vehicleForm.year,
         registration_due_date: vehicleForm.registration_due_date || null,
       };
-      const url = editingVehicle ? `/api/vehicles/${editingVehicle.id}` : "/api/vehicles";
-      const method = editingVehicle ? "PUT" : "POST";
-      const res = await fetch(url, {
-        method,
+      const res = await fetch(editingVehicle ? `/api/vehicles/${editingVehicle.id}` : "/api/vehicles", {
+        method: editingVehicle ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { detail?: string }).detail ?? `Error ${res.status}`);
-      }
-      closeVehicleForm();
-      loadVehicles();
+      if (!res.ok) throw new Error(await readError(res));
+      toast.success(editingVehicle ? `Saved “${payload.alias}”.` : `Added “${payload.alias}”.`);
+      setVehicleFormOpen(false);
+      reloadVehicles();
     } catch (err: unknown) {
       setVehicleFormError(err instanceof Error ? err.message : "Failed to save vehicle");
     } finally {
@@ -152,83 +164,52 @@ export default function VehiclesPage() {
     }
   }
 
-  async function handleDeleteVehicle(id: number) {
-    try {
-      const res = await fetch(`/api/vehicles/${id}`, { method: "DELETE" });
-      if (!res.ok && res.status !== 204) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { detail?: string }).detail ?? `Error ${res.status}`);
-      }
-      setConfirmDeleteVehicleId(null);
-      if (expandedVehicleId === id) setExpandedVehicleId(null);
-      loadVehicles();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to delete vehicle");
-    }
+  async function handleDeleteVehicle(v: Vehicle) {
+    const res = await fetch(`/api/vehicles/${v.id}`, { method: "DELETE" });
+    if (!res.ok && res.status !== 204) throw new Error(await readError(res));
+    setVehicleToDelete(null);
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      next.delete(v.id);
+      return next;
+    });
+    toast.success(`Deleted “${v.alias}”.`);
+    reloadVehicles();
   }
 
   // --- Service CRUD ---
-  function openCreateService(vehicleId: number) {
-    setEditingService(null);
-    setServiceForm({ ...EMPTY_SERVICE, _vehicleId: vehicleId } as VehicleServiceRequest & { _vehicleId: number });
-    setServiceFormError(null);
-    setShowServiceForm(true);
-  }
-
-  function openEditService(svc: VehicleService) {
+  function openServiceForm(vehicle: Vehicle, svc: VehicleService | null) {
+    setServiceFor(vehicle);
     setEditingService(svc);
-    setServiceForm({ date: svc.date, description: svc.description, mileage: svc.mileage });
+    setServiceForm(svc ? { date: svc.date, description: svc.description, mileage: svc.mileage } : { ...EMPTY_SERVICE, date: todayIso() });
     setServiceFormError(null);
-    setShowServiceForm(true);
   }
 
-  function closeServiceForm() {
-    setShowServiceForm(false);
+  const closeServiceForm = () => {
+    setServiceFor(null);
     setEditingService(null);
-    setServiceForm(EMPTY_SERVICE);
-    setServiceFormError(null);
-  }
+  };
 
   async function handleServiceSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!serviceForm.date) {
-      setServiceFormError("Date is required.");
-      return;
-    }
-    if (!serviceForm.description.trim()) {
-      setServiceFormError("Description is required.");
-      return;
-    }
+    if (!serviceFor) return;
+    if (!serviceForm.date) return setServiceFormError("Date is required.");
+    if (!serviceForm.description.trim()) return setServiceFormError("Description is required.");
     setSavingService(true);
     setServiceFormError(null);
     try {
-      const payload: VehicleServiceRequest = {
-        date: serviceForm.date,
-        description: serviceForm.description.trim(),
-        mileage: serviceForm.mileage,
-      };
-      let url: string;
-      let method: string;
-      let vehicleId: number;
-      if (editingService) {
-        url = `/api/vehicles/${editingService.vehicle_id}/services/${editingService.id}`;
-        method = "PUT";
-        vehicleId = editingService.vehicle_id;
-      } else {
-        vehicleId = (serviceForm as VehicleServiceRequest & { _vehicleId: number })._vehicleId;
-        url = `/api/vehicles/${vehicleId}/services`;
-        method = "POST";
-      }
+      const payload: VehicleServiceRequest = { date: serviceForm.date, description: serviceForm.description.trim(), mileage: serviceForm.mileage };
+      const url = editingService ? `/api/vehicles/${serviceFor.id}/services/${editingService.id}` : `/api/vehicles/${serviceFor.id}/services`;
       const res = await fetch(url, {
-        method,
+        method: editingService ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { detail?: string }).detail ?? `Error ${res.status}`);
-      }
+      if (!res.ok) throw new Error(await readError(res));
+      toast.success(editingService ? "Service record saved." : `Service added to “${serviceFor.alias}”.`);
+      const vehicleId = serviceFor.id;
       closeServiceForm();
+      setExpanded((prev) => new Set(prev).add(vehicleId));
       loadServices(vehicleId);
     } catch (err: unknown) {
       setServiceFormError(err instanceof Error ? err.message : "Failed to save service");
@@ -237,377 +218,260 @@ export default function VehiclesPage() {
     }
   }
 
-  async function handleDeleteService(vehicleId: number, serviceId: number) {
-    try {
-      const res = await fetch(`/api/vehicles/${vehicleId}/services/${serviceId}`, { method: "DELETE" });
-      if (!res.ok && res.status !== 204) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { detail?: string }).detail ?? `Error ${res.status}`);
-      }
-      setConfirmDeleteService(null);
-      loadServices(vehicleId);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to delete service");
-    }
+  async function handleDeleteService(vehicle: Vehicle, service: VehicleService) {
+    const res = await fetch(`/api/vehicles/${vehicle.id}/services/${service.id}`, { method: "DELETE" });
+    if (!res.ok && res.status !== 204) throw new Error(await readError(res));
+    setServiceToDelete(null);
+    toast.success("Service record deleted.");
+    loadServices(vehicle.id);
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold text-gray-900">Vehicles</h1>
-        <button
-          onClick={openCreateVehicle}
-          className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors"
-        >
-          + Add Vehicle
-        </button>
-      </div>
+      <PageHeader
+        title="Vehicles"
+        description="Registration due dates and maintenance history. Link expenses to a vehicle from an expense or with bulk edit."
+        actions={
+          <Button variant="primary" onClick={() => openVehicleForm(null)}>
+            + Add vehicle
+          </Button>
+        }
+      />
 
-      {error && (
-        <div className="rounded-md bg-red-50 border border-red-200 p-4 text-sm text-red-700">
-          {error}
-        </div>
-      )}
+      {error && <ErrorState message={`Couldn’t load vehicles (${error}).`} onRetry={reloadVehicles} />}
 
-      {loading ? (
-        <div className="text-sm text-gray-500">Loading…</div>
-      ) : vehicles.length === 0 ? (
-        <div className="rounded-md border border-dashed border-gray-300 p-10 text-center text-sm text-gray-500">
-          No vehicles yet. Click &ldquo;Add Vehicle&rdquo; to create one.
-        </div>
+      {loading && vehicles.length === 0 ? (
+        <LoadingState />
+      ) : vehicles.length === 0 && !error ? (
+        <EmptyState title="No vehicles yet">Add one to track registration and maintenance.</EmptyState>
       ) : (
         <div className="space-y-3">
-          {vehicles.map((vehicle) => (
-            <div key={vehicle.id} className="rounded-lg border border-gray-200 bg-white shadow-xs overflow-hidden">
-              {/* Vehicle row */}
-              <div className="flex items-center justify-between px-4 py-3">
-                <div className="flex items-center gap-6 min-w-0">
+          {vehicles.map((vehicle) => {
+            const open = expanded.has(vehicle.id);
+            const svc = services[vehicle.id];
+            const latestMileage = svc?.items.find((s) => s.mileage != null)?.mileage;
+            return (
+              <section key={vehicle.id} aria-labelledby={`vehicle-${vehicle.id}`} className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
-                    <span className="font-semibold text-gray-900">{vehicle.alias}</span>
-                    <span className="ml-2 text-sm text-gray-500">{vehicle.year} {vehicle.make} {vehicle.model}</span>
-                  </div>
-                  <div className="text-sm text-gray-500">
-                    {vehicle.registration_due_date ? (
-                      <span>
-                        Registration due:{" "}
-                        <span className="font-medium text-gray-700">{vehicle.registration_due_date}</span>
+                    <h2 id={`vehicle-${vehicle.id}`} className="font-semibold text-gray-900">
+                      {vehicle.alias}
+                      <span className="ml-2 text-sm font-normal text-gray-600">
+                        {vehicle.year} {vehicle.make} {vehicle.model}
                       </span>
+                    </h2>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-gray-700">
+                      {vehicle.registration_due_date ? (
+                        <>
+                          Registration due {formatDate(vehicle.registration_due_date)}
+                          <DueBadge date={vehicle.registration_due_date} />
+                        </>
+                      ) : (
+                        <span className="text-gray-600">No registration date</span>
+                      )}
+                      {latestMileage != null && <span className="text-gray-600">· Last recorded {latestMileage.toLocaleString("en-US")} mi</span>}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Link href={`/expenses?vehicle_id=${vehicle.id}`} className="rounded-sm px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100">
+                      View expenses
+                    </Link>
+                    <Button size="sm" onClick={() => toggleServices(vehicle.id)} aria-expanded={open} aria-controls={`services-${vehicle.id}`}>
+                      {open ? "Hide maintenance" : "Maintenance"}
+                    </Button>
+                    <Button size="sm" onClick={() => openVehicleForm(vehicle)} aria-label={`Edit ${vehicle.alias}`}>
+                      Edit
+                    </Button>
+                    <Button size="sm" variant="ghost" className="text-red-700" onClick={() => setVehicleToDelete(vehicle)} aria-label={`Delete ${vehicle.alias}`}>
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+
+                {open && (
+                  <div id={`services-${vehicle.id}`} className="space-y-3 border-t border-gray-100 bg-gray-50 px-4 py-4">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-semibold text-gray-800">Maintenance history</h3>
+                      <Button size="sm" onClick={() => openServiceForm(vehicle, null)}>
+                        + Add service
+                      </Button>
+                    </div>
+                    {svc?.error && <ErrorState message={`Couldn’t load maintenance records (${svc.error}).`} onRetry={() => loadServices(vehicle.id)} />}
+                    {!svc || (svc.loading && svc.items.length === 0) ? (
+                      <LoadingState className="py-4" />
+                    ) : svc.items.length === 0 && !svc.error ? (
+                      <p className="rounded-sm border border-dashed border-gray-300 bg-white p-6 text-center text-sm text-gray-600">No maintenance records yet.</p>
                     ) : (
-                      <span className="italic text-gray-400">No registration date</span>
+                      <div className="overflow-x-auto rounded-md border border-gray-200 bg-white">
+                        <table className="min-w-full divide-y divide-gray-100 text-sm">
+                          <thead className="bg-gray-50">
+                            <tr>
+                              <th scope="col" className="px-3 py-2 text-left text-xs font-medium text-gray-700">
+                                Date
+                              </th>
+                              <th scope="col" className="px-3 py-2 text-left text-xs font-medium text-gray-700">
+                                Description
+                              </th>
+                              <th scope="col" className="px-3 py-2 text-right text-xs font-medium text-gray-700">
+                                Mileage
+                              </th>
+                              <th scope="col" className="px-3 py-2">
+                                <span className="sr-only">Actions</span>
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-50">
+                            {svc.items.map((s) => (
+                              <tr key={s.id} className="hover:bg-gray-50">
+                                <td className="px-3 py-2 whitespace-nowrap text-gray-800">{formatDate(s.date)}</td>
+                                <td className="px-3 py-2 text-gray-800">{s.description}</td>
+                                <td className="px-3 py-2 text-right whitespace-nowrap text-gray-800 tabular-nums">
+                                  {s.mileage != null ? s.mileage.toLocaleString("en-US") : <span className="text-gray-500">—</span>}
+                                </td>
+                                <td className="px-3 py-2 text-right whitespace-nowrap">
+                                  <Button size="sm" variant="ghost" onClick={() => openServiceForm(vehicle, s)}>
+                                    Edit
+                                  </Button>
+                                  <Button size="sm" variant="ghost" className="text-red-700" onClick={() => setServiceToDelete({ vehicle, service: s })}>
+                                    Delete
+                                  </Button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     )}
                   </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    onClick={() => toggleServices(vehicle.id)}
-                    className="rounded-sm px-3 py-1 text-xs font-medium text-gray-600 border border-gray-200 hover:bg-gray-50 transition-colors"
-                  >
-                    {expandedVehicleId === vehicle.id ? "Hide Services" : "Services"}
-                  </button>
-                  <button
-                    onClick={() => openEditVehicle(vehicle)}
-                    className="rounded-sm px-3 py-1 text-xs font-medium text-blue-600 border border-blue-200 hover:bg-blue-50 transition-colors"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => setConfirmDeleteVehicleId(vehicle.id)}
-                    className="rounded-sm px-3 py-1 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition-colors"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-
-              {/* Maintenance services panel */}
-              {expandedVehicleId === vehicle.id && (
-                <div className="border-t border-gray-100 bg-gray-50 px-4 py-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-gray-700">Maintenance Services</h3>
-                    <button
-                      onClick={() => openCreateService(vehicle.id)}
-                      className="rounded-sm px-3 py-1 text-xs font-medium text-blue-600 border border-blue-200 bg-white hover:bg-blue-50 transition-colors"
-                    >
-                      + Add Service
-                    </button>
-                  </div>
-
-                  {servicesLoading[vehicle.id] ? (
-                    <div className="text-sm text-gray-400">Loading…</div>
-                  ) : !services[vehicle.id] || services[vehicle.id].length === 0 ? (
-                    <div className="rounded-sm border border-dashed border-gray-200 p-6 text-center text-xs text-gray-400">
-                      No maintenance records yet.
-                    </div>
-                  ) : (
-                    <div className="overflow-hidden rounded-md border border-gray-200 bg-white">
-                      <table className="min-w-full divide-y divide-gray-100 text-sm">
-                        <thead className="bg-gray-50">
-                          <tr>
-                            <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">Date</th>
-                            <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">Description</th>
-                            <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">Mileage</th>
-                            <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-50">
-                          {services[vehicle.id].map((svc) => (
-                            <tr key={svc.id} className="hover:bg-gray-50 transition-colors">
-                              <td className="px-3 py-2 text-gray-700 whitespace-nowrap">{svc.date}</td>
-                              <td className="px-3 py-2 text-gray-700">{svc.description}</td>
-                              <td className="px-3 py-2 text-gray-700 whitespace-nowrap">
-                                {svc.mileage != null ? svc.mileage.toLocaleString() : <span className="text-gray-400 italic">—</span>}
-                              </td>
-                              <td className="px-3 py-2 text-right space-x-2 whitespace-nowrap">
-                                <button
-                                  onClick={() => openEditService(svc)}
-                                  className="rounded-sm px-2 py-0.5 text-xs font-medium text-blue-600 border border-blue-200 hover:bg-blue-50 transition-colors"
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  onClick={() => setConfirmDeleteService({ vehicleId: vehicle.id, serviceId: svc.id })}
-                                  className="rounded-sm px-2 py-0.5 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition-colors"
-                                >
-                                  Delete
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
 
-      {/* Add / Edit Vehicle modal */}
-      {showVehicleForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-md rounded-lg bg-white shadow-xl p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-gray-900">
-              {editingVehicle ? "Edit Vehicle" : "New Vehicle"}
-            </h2>
-            {vehicleFormError && (
-              <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-700">
-                {vehicleFormError}
-              </div>
-            )}
-            <form onSubmit={handleVehicleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Alias <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={vehicleForm.alias}
-                  onChange={(e) => setVehicleForm({ ...vehicleForm, alias: e.target.value })}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                  placeholder="e.g. My Car"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Make <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={vehicleForm.make}
-                    onChange={(e) => setVehicleForm({ ...vehicleForm, make: e.target.value })}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                    placeholder="e.g. Toyota"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Model <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={vehicleForm.model}
-                    onChange={(e) => setVehicleForm({ ...vehicleForm, model: e.target.value })}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                    placeholder="e.g. Camry"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Year <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={1900}
-                    max={2100}
-                    value={vehicleForm.year}
-                    onChange={(e) => setVehicleForm({ ...vehicleForm, year: Number(e.target.value) })}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                    placeholder="e.g. 2022"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Registration Due Date
-                  </label>
-                  <input
-                    type="date"
-                    value={vehicleForm.registration_due_date ?? ""}
-                    onChange={(e) =>
-                      setVehicleForm({ ...vehicleForm, registration_due_date: e.target.value || null })
-                    }
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={closeVehicleForm}
-                  className="rounded-md px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 hover:bg-gray-50 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingVehicle}
-                  className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 transition-colors"
-                >
-                  {savingVehicle ? "Saving…" : "Save"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Add / Edit Service modal */}
-      {showServiceForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-md rounded-lg bg-white shadow-xl p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-gray-900">
-              {editingService ? "Edit Service" : "New Service"}
-            </h2>
-            {serviceFormError && (
-              <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-700">
-                {serviceFormError}
-              </div>
-            )}
-            <form onSubmit={handleServiceSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Date <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="date"
-                  value={serviceForm.date}
-                  onChange={(e) => setServiceForm({ ...serviceForm, date: e.target.value })}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Description <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={serviceForm.description}
-                  onChange={(e) => setServiceForm({ ...serviceForm, description: e.target.value })}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                  placeholder="e.g. Oil change, Tire rotation"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Mileage
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={serviceForm.mileage ?? ""}
-                  onChange={(e) =>
-                    setServiceForm({ ...serviceForm, mileage: e.target.value ? Number(e.target.value) : null })
-                  }
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                  placeholder="e.g. 45000"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={closeServiceForm}
-                  className="rounded-md px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 hover:bg-gray-50 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingService}
-                  className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 transition-colors"
-                >
-                  {savingService ? "Saving…" : "Save"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Delete Vehicle confirmation modal */}
-      {confirmDeleteVehicleId !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-sm rounded-lg bg-white shadow-xl p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-gray-900">Delete Vehicle</h2>
-            <p className="text-sm text-gray-600">
-              Are you sure you want to delete this vehicle? All associated maintenance records will also be deleted.
+      <Modal
+        open={vehicleFormOpen}
+        title={editingVehicle ? `Edit ${editingVehicle.alias}` : "New vehicle"}
+        onClose={() => setVehicleFormOpen(false)}
+        dirty={vehicleDirty}
+        footer={
+          <>
+            <Button onClick={() => setVehicleFormOpen(false)}>Cancel</Button>
+            <Button type="submit" form="vehicle-form" variant="primary" disabled={savingVehicle}>
+              {savingVehicle ? "Saving…" : "Save"}
+            </Button>
+          </>
+        }
+      >
+        <form id="vehicle-form" onSubmit={handleVehicleSubmit} className="space-y-4">
+          {vehicleFormError && (
+            <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              {vehicleFormError}
             </p>
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setConfirmDeleteVehicleId(null)}
-                className="rounded-md px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 hover:bg-gray-50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDeleteVehicle(confirmDeleteVehicleId)}
-                className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 transition-colors"
-              >
-                Delete
-              </button>
-            </div>
+          )}
+          <Field label="Alias" required>
+            <input type="text" value={vehicleForm.alias} onChange={(e) => setVehicleForm({ ...vehicleForm, alias: e.target.value })} className={inputClass} placeholder="e.g. My Car" data-autofocus />
+          </Field>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Make" required>
+              <input type="text" value={vehicleForm.make} onChange={(e) => setVehicleForm({ ...vehicleForm, make: e.target.value })} className={inputClass} placeholder="e.g. Toyota" />
+            </Field>
+            <Field label="Model" required>
+              <input type="text" value={vehicleForm.model} onChange={(e) => setVehicleForm({ ...vehicleForm, model: e.target.value })} className={inputClass} placeholder="e.g. Camry" />
+            </Field>
           </div>
-        </div>
-      )}
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Year" required>
+              <input
+                type="number"
+                min={1900}
+                max={2100}
+                value={vehicleForm.year || ""}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, year: Number(e.target.value) })}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Registration due">
+              <input
+                type="date"
+                value={vehicleForm.registration_due_date ?? ""}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, registration_due_date: e.target.value || null })}
+                className={inputClass}
+              />
+            </Field>
+          </div>
+        </form>
+      </Modal>
 
-      {/* Delete Service confirmation modal */}
-      {confirmDeleteService !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-sm rounded-lg bg-white shadow-xl p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-gray-900">Delete Service Record</h2>
-            <p className="text-sm text-gray-600">
-              Are you sure you want to delete this maintenance record? This action cannot be undone.
+      <Modal
+        open={serviceFor !== null}
+        title={editingService ? "Edit service record" : `Add service to ${serviceFor?.alias ?? ""}`}
+        onClose={closeServiceForm}
+        footer={
+          <>
+            <Button onClick={closeServiceForm}>Cancel</Button>
+            <Button type="submit" form="service-form" variant="primary" disabled={savingService}>
+              {savingService ? "Saving…" : "Save"}
+            </Button>
+          </>
+        }
+      >
+        <form id="service-form" onSubmit={handleServiceSubmit} className="space-y-4">
+          {serviceFormError && (
+            <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              {serviceFormError}
             </p>
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setConfirmDeleteService(null)}
-                className="rounded-md px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 hover:bg-gray-50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDeleteService(confirmDeleteService.vehicleId, confirmDeleteService.serviceId)}
-                className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 transition-colors"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          )}
+          <Field label="Date" required>
+            <input type="date" value={serviceForm.date} onChange={(e) => setServiceForm({ ...serviceForm, date: e.target.value })} className={inputClass} />
+          </Field>
+          <Field label="Description" required>
+            <input
+              type="text"
+              value={serviceForm.description}
+              onChange={(e) => setServiceForm({ ...serviceForm, description: e.target.value })}
+              className={inputClass}
+              placeholder="e.g. Oil change"
+              data-autofocus
+            />
+          </Field>
+          <Field label="Mileage" hint="Odometer reading at the service.">
+            <input
+              type="number"
+              min={0}
+              value={serviceForm.mileage ?? ""}
+              onChange={(e) => setServiceForm({ ...serviceForm, mileage: e.target.value ? Number(e.target.value) : null })}
+              className={inputClass}
+              placeholder="e.g. 45000"
+            />
+          </Field>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={vehicleToDelete !== null}
+        title={`Delete ${vehicleToDelete?.alias ?? "vehicle"}?`}
+        message={<p>“{vehicleToDelete?.alias}” and its maintenance history will be removed. Its expenses stay, unlinked. This can’t be undone.</p>}
+        confirmLabel="Delete vehicle"
+        destructive
+        onCancel={() => setVehicleToDelete(null)}
+        onConfirm={() => handleDeleteVehicle(vehicleToDelete!)}
+      />
+      <ConfirmDialog
+        open={serviceToDelete !== null}
+        title="Delete this service record?"
+        message={
+          <p>
+            “{serviceToDelete?.service.description}” on {serviceToDelete ? formatDate(serviceToDelete.service.date) : ""} will be removed from{" "}
+            {serviceToDelete?.vehicle.alias}. This can’t be undone.
+          </p>
+        }
+        confirmLabel="Delete record"
+        destructive
+        onCancel={() => setServiceToDelete(null)}
+        onConfirm={() => handleDeleteService(serviceToDelete!.vehicle, serviceToDelete!.service)}
+      />
     </div>
   );
 }

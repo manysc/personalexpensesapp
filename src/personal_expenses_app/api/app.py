@@ -13,18 +13,22 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 import pandas as pd
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import Boolean, Column, DateTime, Integer, Numeric, String, Text, UniqueConstraint, create_engine, select, text
+from sqlalchemy import Boolean, Column, DateTime, Integer, Numeric, String, Text, UniqueConstraint, create_engine, func, literal_column, or_, select, text
 from sqlalchemy.orm import DeclarativeBase, Session
 from sqlalchemy.exc import IntegrityError
 
-from personal_expenses_app.core.rule_based_expense_categorizer import RULE_BASED_CATEGORIES, RuleBasedExpenseCategorizer
+from personal_expenses_app.core.rule_based_expense_categorizer import (
+    DEFAULT_CATEGORY_KINDS,
+    RULE_BASED_CATEGORIES,
+    RuleBasedExpenseCategorizer,
+)
 from personal_expenses_app.core.summarizer import Summarizer
 from personal_expenses_app.core.tenant_matching import tenant_match_tokens
 from personal_expenses_app.infrastructure import s3_storage
@@ -75,6 +79,7 @@ class _RentalProperty(_Base):
     tenant = Column(String(200), nullable=True)
     lease_renewal_date = Column(String(10), nullable=True)  # YYYY-MM-DD
     payment_day = Column(Integer, nullable=True)  # Day of month 1-31
+    monthly_rent = Column(Numeric(12, 2), nullable=True)  # Expected rent per month, for rent-collected KPIs
 
 
 class _Vehicle(_Base):
@@ -131,6 +136,7 @@ class _Category(_Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(100), nullable=False, unique=True)
     keywords = Column(Text, nullable=False, default="[]")  # JSON array of strings
+    kind = Column(String(20), nullable=False, default="expense", server_default="expense")  # expense | income | transfer
 
 
 class _ActionItem(_Base):
@@ -355,6 +361,19 @@ def _run_migrations(engine) -> None:
         )
         conn.execute(
             text(
+                "DO $$ BEGIN "
+                "  IF NOT EXISTS ( "
+                "    SELECT 1 FROM information_schema.columns "
+                "    WHERE table_name = 'rental_properties' AND column_name = 'monthly_rent' "
+                "  ) THEN "
+                "    ALTER TABLE rental_properties ADD COLUMN monthly_rent NUMERIC(12, 2); "
+                "  END IF; "
+                "END $$;"
+            )
+        )
+        _add_category_kind(conn)
+        conn.execute(
+            text(
                 "CREATE TABLE IF NOT EXISTS action_items ("
                 "  id SERIAL PRIMARY KEY, "
                 "  action_key VARCHAR(200) NOT NULL UNIQUE, "
@@ -369,6 +388,24 @@ def _run_migrations(engine) -> None:
             )
         )
         conn.commit()
+
+
+def _add_category_kind(conn) -> None:
+    """Add categories.kind, seeding the known income and transfer categories once.
+
+    The seed runs only when the column is created, so kinds the user changes later are kept.
+    """
+    exists = conn.execute(
+        text(
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_name = 'categories' AND column_name = 'kind'"
+        )
+    ).first()
+    if exists:
+        return
+    conn.execute(text("ALTER TABLE categories ADD COLUMN kind VARCHAR(20) NOT NULL DEFAULT 'expense'"))
+    for name, kind in DEFAULT_CATEGORY_KINDS.items():
+        conn.execute(text("UPDATE categories SET kind = :kind WHERE name = :name"), {"kind": kind, "name": name})
 
 
 def get_session():
@@ -445,13 +482,18 @@ class ExpenseCreateRequest(BaseModel):
     category: Optional[str] = None
     comments: Optional[str] = None
     property_id: Optional[int] = None
+    vehicle_id: Optional[int] = None
     balanced_date: Optional[str] = None
+
+
+CategoryKind = Literal["expense", "income", "transfer"]
 
 
 class CategoryResponse(BaseModel):
     id: int
     name: str
     keywords: list[str]
+    kind: CategoryKind = "expense"
     updated_expenses: Optional[int] = None
 
     model_config = {"from_attributes": True}
@@ -462,6 +504,7 @@ class CategoryResponse(BaseModel):
             id=row.id,
             name=row.name,
             keywords=json.loads(row.keywords or "[]"),  # type: ignore[arg-type]
+            kind=row.kind or "expense",  # type: ignore[arg-type]
             updated_expenses=updated_expenses,
         )
 
@@ -469,6 +512,8 @@ class CategoryResponse(BaseModel):
 class CategoryRequest(BaseModel):
     name: str
     keywords: list[str] = []
+    # Omitted: "expense" on create, unchanged on update (older clients don't send it).
+    kind: Optional[CategoryKind] = None
 
 
 class ActionItemResponse(BaseModel):
@@ -499,6 +544,8 @@ def create_expense(
         prop = session.get(_RentalProperty, body.property_id)
         if prop is None:
             raise HTTPException(status_code=404, detail=f"Rental property {body.property_id} not found.")
+    if body.vehicle_id is not None and session.get(_Vehicle, body.vehicle_id) is None:
+        raise HTTPException(status_code=404, detail=f"Vehicle {body.vehicle_id} not found.")
     row = _AllExpense(
         date=body.date,
         bank=body.bank,
@@ -509,6 +556,7 @@ def create_expense(
         overridden=True,
         comments=body.comments,
         property_id=body.property_id,
+        vehicle_id=body.vehicle_id,
         balanced_date=body.balanced_date,
     )
     session.add(row)
@@ -524,6 +572,15 @@ def create_expense(
     return ExpenseResponse.model_validate(row)
 
 
+def _net_amount_expression():
+    """debit - credit, treating a missing (NULL or NaN) side as 0, like the summaries do."""
+    nan = literal_column("'NaN'::numeric")
+    return (
+        func.coalesce(func.nullif(_AllExpense.debit, nan), 0)
+        - func.coalesce(func.nullif(_AllExpense.credit, nan), 0)
+    )
+
+
 @app.get("/expenses", response_model=ExpenseListResponse)
 def list_expenses(
     bank: Optional[str] = Query(default=None, description="Filter by bank name"),
@@ -535,7 +592,15 @@ def list_expenses(
     property_id: Optional[int] = Query(default=None, description="Filter by rental property ID"),
     vehicle_id: Optional[int] = Query(default=None, description="Filter by vehicle ID"),
     overridden_only: bool = Query(default=False, description="If true, return only manually overridden expenses"),
-
+    uncategorized: bool = Query(default=False, description="If true, return only expenses with no category or 'Other'"),
+    kind: Optional[CategoryKind] = Query(
+        default=None,
+        description="Only expenses whose category has this kind; a category missing from the categories table is 'expense'",
+    ),
+    amount_min: Optional[float] = Query(default=None, description="Net amount (debit - credit) at least this"),
+    amount_max: Optional[float] = Query(default=None, description="Net amount (debit - credit) at most this"),
+    sort: Literal["date", "amount", "description", "category"] = Query(default="date", description="Sort column"),
+    order: Literal["asc", "desc"] = Query(default="desc", description="Sort direction"),
     limit: int = Query(default=100, ge=1, le=10000, description="Max number of results to return"),
     offset: int = Query(default=0, ge=0, description="Number of results to skip"),
     session: Session = Depends(get_session),
@@ -562,13 +627,32 @@ def list_expenses(
         stmt = stmt.where(_AllExpense.vehicle_id == vehicle_id)
     if overridden_only:
         stmt = stmt.where(_AllExpense.overridden.is_(True))
+    if uncategorized:
+        stmt = stmt.where(or_(_AllExpense.category.is_(None), _AllExpense.category == "Other"))
+    if kind is not None:
+        kind_of_category = (
+            select(_Category.kind).where(_Category.name == _AllExpense.category).scalar_subquery()
+        )
+        stmt = stmt.where(func.coalesce(kind_of_category, "expense") == kind)
+    net = _net_amount_expression()
+    if amount_min is not None:
+        stmt = stmt.where(net >= amount_min)
+    if amount_max is not None:
+        stmt = stmt.where(net <= amount_max)
 
-    from sqlalchemy import func
     count_stmt = select(func.count()).select_from(stmt.subquery())
     total = session.scalar(count_stmt)
 
+    sort_column = {
+        "date": _AllExpense.date,
+        "amount": net,
+        "description": func.lower(_AllExpense.description),
+        "category": func.lower(func.coalesce(_AllExpense.category, "")),
+    }[sort]
+    direction = sort_column.asc() if order == "asc" else sort_column.desc()
+    tie_break = _AllExpense.id.asc() if order == "asc" else _AllExpense.id.desc()
     rows = session.execute(
-        stmt.order_by(_AllExpense.date.desc(), _AllExpense.id.desc())
+        stmt.order_by(direction, _AllExpense.date.desc(), tie_break)
             .limit(limit)
             .offset(offset)
     ).scalars().all()
@@ -639,6 +723,77 @@ def expenses_comments(
     ]
 
 
+_AMOUNT_PART = "CASE WHEN {col} IS NULL OR {col} = 'NaN'::numeric THEN 0 ELSE {col} END"
+
+
+def _amortized_months_cte(source_filter: str) -> str:
+    """SQL `WITH amort, expanded` spreading each expense over its amortization months.
+
+    `expanded` has one row per expense and month: category, property_id, month_date, and the
+    month's share of net (`amount`), debit (`debit_amount`) and credit (`credit_amount`). An
+    expense counts from `amortize_start_date`, else `balanced_date`, else `date`; each month gets
+    the amount / months rounded to cents and the last month takes the remainder. `source_filter`
+    is a WHERE condition on all_expenses (alias `e`).
+    """
+
+    def share(column: str) -> str:
+        return (
+            "CASE "
+            f"WHEN gs.n < a.months - 1 THEN round(a.{column} / a.months, 2) "
+            f"ELSE a.{column} - round(a.{column} / a.months, 2) * (a.months - 1) "
+            "END"
+        )
+
+    debit = _AMOUNT_PART.format(col="e.debit")
+    credit = _AMOUNT_PART.format(col="e.credit")
+    return f"""
+        WITH amort AS (
+            SELECT
+                e.category,
+                e.property_id,
+                ({debit}) - ({credit}) AS net,
+                ({debit}) AS debit,
+                ({credit}) AS credit,
+                GREATEST(COALESCE(e.amortize_months, 1), 1) AS months,
+                COALESCE(e.amortize_start_date, e.balanced_date, e.date)::date AS start_date
+            FROM all_expenses e
+            WHERE {source_filter}
+        ),
+        expanded AS (
+            SELECT
+                a.category,
+                a.property_id,
+                date_trunc('month', a.start_date) + (gs.n || ' month')::interval AS month_date,
+                {share("net")} AS amount,
+                {share("debit")} AS debit_amount,
+                {share("credit")} AS credit_amount
+            FROM amort a
+            CROSS JOIN LATERAL generate_series(0, a.months - 1) AS gs(n)
+        )
+    """
+
+
+def _month_range_conditions(date_from: Optional[str], date_to: Optional[str]) -> tuple[str, dict]:
+    """WHERE clause on `month_date` for an inclusive YYYY-MM-DD range, plus its parameters."""
+    conditions = []
+    params: dict = {}
+    if date_from is not None:
+        conditions.append("month_date >= CAST(:date_from AS date)")
+        params["date_from"] = date_from
+    if date_to is not None:
+        next_day = (datetime.strptime(date_to, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+        conditions.append("month_date < CAST(:date_to_exclusive AS date)")
+        params["date_to_exclusive"] = next_day
+    return (" AND ".join(conditions) if conditions else "TRUE"), params
+
+
+def _safe_float(v) -> float:
+    if v is None:
+        return 0.0
+    f = float(v)
+    return f if math.isfinite(f) else 0.0
+
+
 @app.get("/expenses/summary")
 def expenses_summary(
     date_from: Optional[str] = Query(default=None, description="Include expenses on or after this date (YYYY-MM-DD)"),
@@ -655,50 +810,19 @@ def expenses_summary(
     `property` is the linked rental property's alias, or null when the expense
     isn't linked to one; summing `total` across `property` for a given
     month/category reproduces the previous property-agnostic totals.
+    `debits` and `credits` are the two sides of `total` (both positive, so
+    total = debits - credits), e.g. property costs vs rent received.
     """
-    conditions = []
-    params: dict = {}
-
-    if date_from is not None:
-        conditions.append("month_date >= CAST(:date_from AS date)")
-        params["date_from"] = date_from
-    if date_to is not None:
-        next_day = (datetime.strptime(date_to, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
-        conditions.append("month_date < CAST(:date_to_exclusive AS date)")
-        params["date_to_exclusive"] = next_day
-
-    where_clause = " AND ".join(conditions) if conditions else "TRUE"
+    where_clause, params = _month_range_conditions(date_from, date_to)
     sql = text(f"""
-        WITH amort AS (
-            SELECT
-                category,
-                property_id,
-                (
-                    CASE WHEN debit IS NULL OR debit = 'NaN'::numeric THEN 0 ELSE debit END
-                    - CASE WHEN credit IS NULL OR credit = 'NaN'::numeric THEN 0 ELSE credit END
-                ) AS net,
-                GREATEST(COALESCE(amortize_months, 1), 1) AS months,
-                COALESCE(amortize_start_date, balanced_date, date)::date AS start_date
-            FROM all_expenses
-            WHERE category IS NOT NULL
-        ),
-        expanded AS (
-            SELECT
-                a.category,
-                a.property_id,
-                date_trunc('month', a.start_date) + (gs.n || ' month')::interval AS month_date,
-                CASE
-                    WHEN gs.n < a.months - 1 THEN round(a.net / a.months, 2)
-                    ELSE a.net - round(a.net / a.months, 2) * (a.months - 1)
-                END AS amount
-            FROM amort a
-            CROSS JOIN LATERAL generate_series(0, a.months - 1) AS gs(n)
-        )
+        {_amortized_months_cte("e.category IS NOT NULL")}
         SELECT
             to_char(expanded.month_date, 'YYYY-MM') AS month,
             expanded.category,
             p.alias AS property,
-            SUM(expanded.amount)::float AS total
+            SUM(expanded.amount)::float AS total,
+            SUM(expanded.debit_amount)::float AS debits,
+            SUM(expanded.credit_amount)::float AS credits
         FROM expanded
         LEFT JOIN rental_properties p ON expanded.property_id = p.id
         WHERE {where_clause}
@@ -707,19 +831,14 @@ def expenses_summary(
     """)
 
     rows = session.execute(sql, params).fetchall()
-
-    def safe_float(v) -> float:
-        if v is None:
-            return 0.0
-        f = float(v)
-        return f if math.isfinite(f) else 0.0
-
     result = [
         {
             "month": r[0],
             "category": r[1],
             "property": r[2],
-            "total": safe_float(r[3]),
+            "total": _safe_float(r[3]),
+            "debits": _safe_float(r[4]),
+            "credits": _safe_float(r[5]),
         }
         for r in rows
     ]
@@ -737,42 +856,9 @@ def expenses_property_summary(
     Expenses with `amortize_months` > 1 are spread evenly across that many
     months, same as `/expenses/summary`.
     """
-    conditions = []
-    params: dict = {}
-
-    if date_from is not None:
-        conditions.append("month_date >= CAST(:date_from AS date)")
-        params["date_from"] = date_from
-    if date_to is not None:
-        next_day = (datetime.strptime(date_to, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
-        conditions.append("month_date < CAST(:date_to_exclusive AS date)")
-        params["date_to_exclusive"] = next_day
-
-    where_clause = " AND ".join(conditions) if conditions else "TRUE"
+    where_clause, params = _month_range_conditions(date_from, date_to)
     sql = text(f"""
-        WITH amort AS (
-            SELECT
-                e.property_id,
-                (
-                    CASE WHEN e.debit IS NULL OR e.debit = 'NaN'::numeric THEN 0 ELSE e.debit END
-                    - CASE WHEN e.credit IS NULL OR e.credit = 'NaN'::numeric THEN 0 ELSE e.credit END
-                ) AS net,
-                GREATEST(COALESCE(e.amortize_months, 1), 1) AS months,
-                COALESCE(e.amortize_start_date, e.balanced_date, e.date)::date AS start_date
-            FROM all_expenses e
-            WHERE e.property_id IS NOT NULL
-        ),
-        expanded AS (
-            SELECT
-                a.property_id,
-                date_trunc('month', a.start_date) + (gs.n || ' month')::interval AS month_date,
-                CASE
-                    WHEN gs.n < a.months - 1 THEN round(a.net / a.months, 2)
-                    ELSE a.net - round(a.net / a.months, 2) * (a.months - 1)
-                END AS amount
-            FROM amort a
-            CROSS JOIN LATERAL generate_series(0, a.months - 1) AS gs(n)
-        )
+        {_amortized_months_cte("e.property_id IS NOT NULL")}
         SELECT
             to_char(expanded.month_date, 'YYYY-MM') AS month,
             p.alias AS property,
@@ -785,22 +871,55 @@ def expenses_property_summary(
     """)
 
     rows = session.execute(sql, params).fetchall()
-
-    def safe_float(v) -> float:
-        if v is None:
-            return 0.0
-        f = float(v)
-        return f if math.isfinite(f) else 0.0
-
-    result = [
-        {
-            "month": r[0],
-            "property": r[1],
-            "total": safe_float(r[2]),
-        }
-        for r in rows
-    ]
+    result = [{"month": r[0], "property": r[1], "total": _safe_float(r[2])} for r in rows]
     return JSONResponse(content=result)
+
+
+class CoverageMonth(BaseModel):
+    month: str  # YYYY-MM
+    transactions: int
+    last_date: str  # YYYY-MM-DD: the latest transaction counted in this month
+
+
+class CoverageYear(BaseModel):
+    year: str
+    months_with_data: list[str]  # YYYY-MM, ascending
+
+
+class CoverageResponse(BaseModel):
+    first_date: Optional[str] = None
+    last_date: Optional[str] = None
+    months: list[CoverageMonth] = []
+    years: list[CoverageYear] = []
+
+
+@app.get("/expenses/coverage", response_model=CoverageResponse)
+def expenses_coverage(session: Session = Depends(get_session)):
+    """Which months have transactions, and the latest date in each.
+
+    A transaction counts in the month of its `balanced_date`, else its `date` (amortization is
+    ignored). Statements arrive monthly, so the last month is usually partial: dashboards use
+    `last_date` to say how far the data goes.
+    """
+    rows = session.execute(
+        text(
+            "SELECT to_char(d, 'YYYY-MM'), COUNT(*), to_char(MIN(d), 'YYYY-MM-DD'), to_char(MAX(d), 'YYYY-MM-DD') "
+            "FROM (SELECT COALESCE(balanced_date, date)::date AS d FROM all_expenses) t "
+            "GROUP BY 1 ORDER BY 1"
+        )
+    ).fetchall()
+    if not rows:
+        return CoverageResponse()
+    months = [CoverageMonth(month=r[0], transactions=r[1], last_date=r[3]) for r in rows]
+    years: dict[str, list[str]] = {}
+    for m in months:
+        years.setdefault(m.month[:4], []).append(m.month)
+    return CoverageResponse(
+        first_date=rows[0][2],
+        last_date=rows[-1][3],
+        months=months,
+        years=[CoverageYear(year=y, months_with_data=ms) for y, ms in years.items()],
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1356,7 +1475,7 @@ def list_categories(session: Session = Depends(get_session)):
 @app.post("/categories", response_model=CategoryResponse, status_code=201)
 def create_category(body: CategoryRequest, session: Session = Depends(get_session)):
     """Create a new category."""
-    row = _Category(name=body.name.strip(), keywords=json.dumps(body.keywords))
+    row = _Category(name=body.name.strip(), keywords=json.dumps(body.keywords), kind=body.kind or "expense")
     session.add(row)
     try:
         session.commit()
@@ -1400,6 +1519,8 @@ def update_category(
     new_name = body.name.strip()
     row.name = new_name
     row.keywords = json.dumps(body.keywords)
+    if body.kind is not None:
+        row.kind = body.kind
     try:
         session.commit()
     except IntegrityError:
@@ -1484,7 +1605,9 @@ def seed_categories(session: Session = Depends(get_session)):
             select(_Category).where(_Category.name == name)
         ).scalar_one_or_none()
         if existing is None:
-            session.add(_Category(name=name, keywords=json.dumps(keywords)))
+            session.add(
+                _Category(name=name, keywords=json.dumps(keywords), kind=DEFAULT_CATEGORY_KINDS.get(name, "expense"))
+            )
             inserted += 1
         else:
             skipped += 1
@@ -1503,6 +1626,7 @@ class RentalPropertyResponse(BaseModel):
     tenant: Optional[str] = None
     lease_renewal_date: Optional[str] = None
     payment_day: Optional[int] = None
+    monthly_rent: Optional[float] = None
 
     model_config = {"from_attributes": True}
 
@@ -1513,6 +1637,8 @@ class RentalPropertyRequest(BaseModel):
     tenant: Optional[str] = None
     lease_renewal_date: Optional[str] = None
     payment_day: Optional[int] = None
+    # On update, leaving it out keeps the current rent; null clears it.
+    monthly_rent: Optional[Decimal] = Field(default=None, ge=0)
 
 
 @app.get("/rental-properties", response_model=list[RentalPropertyResponse])
@@ -1536,6 +1662,7 @@ def create_rental_property(
         tenant=body.tenant,
         lease_renewal_date=body.lease_renewal_date,
         payment_day=body.payment_day,
+        monthly_rent=body.monthly_rent,
     )
     session.add(row)
     try:
@@ -1562,6 +1689,8 @@ def update_rental_property(
     row.tenant = body.tenant
     row.lease_renewal_date = body.lease_renewal_date
     row.payment_day = body.payment_day
+    if "monthly_rent" in body.model_fields_set:
+        row.monthly_rent = body.monthly_rent
     try:
         session.commit()
     except IntegrityError:

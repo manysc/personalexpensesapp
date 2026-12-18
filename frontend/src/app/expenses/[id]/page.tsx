@@ -1,5 +1,6 @@
 import BackButton from "@/components/BackButton";
 import ExpenseDetailCard from "@/components/ExpenseDetailCard";
+import { formatDate } from "@/lib/format";
 import type { Expense } from "@/types/expense";
 import { notFound } from "next/navigation";
 
@@ -21,7 +22,7 @@ export default async function ExpenseDetailPage({ params }: PageProps) {
   const expense = await getExpense(id);
 
   const staticFields = [
-    { label: "Date", value: expense.date },
+    { label: "Date", value: formatDate(expense.date) },
     { label: "Bank", value: expense.bank },
     { label: "Description", value: expense.description },
   ];

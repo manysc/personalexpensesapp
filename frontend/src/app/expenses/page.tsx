@@ -5,7 +5,13 @@ import BulkEditBar from "@/components/BulkEditBar";
 import ExpensesTable from "@/components/ExpensesTable";
 import FilterBar from "@/components/FilterBar";
 import Pagination from "@/components/Pagination";
-import type { Expense, ExpenseFilters, ExpenseListResponse, RentalProperty, Vehicle } from "@/types/expense";
+import Button from "@/components/ui/Button";
+import { ErrorState, LoadingState, PageHeader } from "@/components/ui/States";
+import { useToast } from "@/components/ui/Toast";
+import { activeFilters, filtersFromParams, filtersToParams } from "@/lib/expenseFilters";
+import { formatDate, formatMoney } from "@/lib/format";
+import { useAliasMap } from "@/lib/lookups";
+import type { CoverageResponse, Expense, ExpenseFilters, ExpenseListResponse, ExpenseSort } from "@/types/expense";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
@@ -15,7 +21,7 @@ const PAGE_SIZE = 25;
 // boundary around it, `next build` fails while prerendering /expenses.
 export default function ExpensesPage() {
   return (
-    <Suspense fallback={<div className="flex justify-center py-16 text-sm text-gray-500">Loading…</div>}>
+    <Suspense fallback={<LoadingState />}>
       <ExpensesPageContent />
     </Suspense>
   );
@@ -25,17 +31,8 @@ function ExpensesPageContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const filtersFromUrl: ExpenseFilters = {
-    bank: searchParams.get("bank") ?? "",
-    category: searchParams.get("category") ?? "",
-    date_from: searchParams.get("date_from") ?? "",
-    date_to: searchParams.get("date_to") ?? "",
-    description: searchParams.get("description") ?? "",
-    comments: searchParams.get("comments") ?? "",
-    property_id: searchParams.get("property_id") ?? "",
-    vehicle_id: searchParams.get("vehicle_id") ?? "",
-    overridden_only: searchParams.get("overridden_only") === "true",
-  };
+  const toast = useToast();
+  const filtersFromUrl: ExpenseFilters = filtersFromParams(new URLSearchParams(searchParams.toString()));
   const pageFromUrl = parseInt(searchParams.get("page") ?? "0", 10);
 
   const [appliedFilters, setAppliedFilters] =
@@ -45,23 +42,15 @@ function ExpensesPageContent() {
   // The last request that finished, and its error. While it isn't the current request
   // (filters, page or reloadKey changed), the list is loading and the old rows stay visible.
   const [settled, setSettled] = useState<{ key: string; error: string | null } | null>(null);
-  const [propertyMap, setPropertyMap] = useState<Record<number, string>>({});
-  const [vehicleMap, setVehicleMap] = useState<Record<number, string>>({});
+  const propertyMap = useAliasMap("rental-properties");
+  const vehicleMap = useAliasMap("vehicles");
+  const [years, setYears] = useState<string[]>([]);
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [reloadKey, setReloadKey] = useState(0);
   const [exporting, setExporting] = useState(false);
 
-  const params = new URLSearchParams();
-  if (appliedFilters.bank) params.set("bank", appliedFilters.bank);
-  if (appliedFilters.category) params.set("category", appliedFilters.category);
-  if (appliedFilters.date_from) params.set("date_from", appliedFilters.date_from);
-  if (appliedFilters.date_to) params.set("date_to", appliedFilters.date_to);
-  if (appliedFilters.description) params.set("description", appliedFilters.description);
-  if (appliedFilters.comments) params.set("comments", appliedFilters.comments);
-  if (appliedFilters.property_id) params.set("property_id", appliedFilters.property_id);
-  if (appliedFilters.vehicle_id) params.set("vehicle_id", appliedFilters.vehicle_id);
-  if (appliedFilters.overridden_only) params.set("overridden_only", "true");
+  const params = filtersToParams(appliedFilters);
   params.set("limit", String(PAGE_SIZE));
   params.set("offset", String(page * PAGE_SIZE));
   const query = params.toString();
@@ -82,22 +71,16 @@ function ExpensesPageContent() {
   }, [loading, data]);
 
   useEffect(() => {
-    fetch("/api/rental-properties")
-      .then((r) => r.json() as Promise<RentalProperty[]>)
-      .then((props) => {
-        const map: Record<number, string> = {};
-        for (const p of props) map[p.id] = p.alias;
-        setPropertyMap(map);
+    let cancelled = false;
+    fetch("/api/expenses/coverage")
+      .then((r) => (r.ok ? (r.json() as Promise<CoverageResponse>) : null))
+      .then((c) => {
+        if (!cancelled && c) setYears(c.years.map((y) => y.year).reverse());
       })
       .catch(() => {});
-    fetch("/api/vehicles")
-      .then((r) => r.json() as Promise<Vehicle[]>)
-      .then((vehs) => {
-        const map: Record<number, string> = {};
-        for (const v of vehs) map[v.id] = v.alias;
-        setVehicleMap(map);
-      })
-      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -130,16 +113,7 @@ function ExpensesPageContent() {
 
   const pushUrl = useCallback(
     (filters: ExpenseFilters, p: number) => {
-      const params = new URLSearchParams();
-      if (filters.bank) params.set("bank", filters.bank);
-      if (filters.category) params.set("category", filters.category);
-      if (filters.date_from) params.set("date_from", filters.date_from);
-      if (filters.date_to) params.set("date_to", filters.date_to);
-      if (filters.description) params.set("description", filters.description);
-      if (filters.comments) params.set("comments", filters.comments);
-      if (filters.property_id) params.set("property_id", filters.property_id);
-      if (filters.vehicle_id) params.set("vehicle_id", filters.vehicle_id);
-      if (filters.overridden_only) params.set("overridden_only", "true");
+      const params = filtersToParams(filters);
       if (p > 0) params.set("page", String(p));
       const qs = params.toString();
       router.replace(qs ? `/expenses?${qs}` : "/expenses", { scroll: false });
@@ -151,9 +125,15 @@ function ExpensesPageContent() {
     (filters: ExpenseFilters) => {
       setAppliedFilters(filters);
       setPage(0);
+      setSelectedIds(new Set());
       pushUrl(filters, 0);
     },
     [pushUrl]
+  );
+
+  const handleSortChange = useCallback(
+    (sort: ExpenseSort, order: "asc" | "desc") => handleApply({ ...appliedFilters, sort, order }),
+    [appliedFilters, handleApply]
   );
 
   const handlePageChange = useCallback(
@@ -167,16 +147,7 @@ function ExpensesPageContent() {
   const handleExportPdf = useCallback(async () => {
     setExporting(true);
     try {
-      const params = new URLSearchParams();
-      if (appliedFilters.bank) params.set("bank", appliedFilters.bank);
-      if (appliedFilters.category) params.set("category", appliedFilters.category);
-      if (appliedFilters.date_from) params.set("date_from", appliedFilters.date_from);
-      if (appliedFilters.date_to) params.set("date_to", appliedFilters.date_to);
-      if (appliedFilters.description) params.set("description", appliedFilters.description);
-      if (appliedFilters.comments) params.set("comments", appliedFilters.comments);
-      if (appliedFilters.property_id) params.set("property_id", appliedFilters.property_id);
-      if (appliedFilters.vehicle_id) params.set("vehicle_id", appliedFilters.vehicle_id);
-      if (appliedFilters.overridden_only) params.set("overridden_only", "true");
+      const params = filtersToParams(appliedFilters);
       params.set("limit", "10000");
       params.set("offset", "0");
 
@@ -190,13 +161,8 @@ function ExpensesPageContent() {
       const doc = new jsPDF({ orientation: "landscape" });
 
       const title = "Expenses";
-      const subtitle = [
-        appliedFilters.date_from && `From: ${appliedFilters.date_from}`,
-        appliedFilters.date_to && `To: ${appliedFilters.date_to}`,
-        appliedFilters.bank && `Bank: ${appliedFilters.bank}`,
-        appliedFilters.category && `Category: ${appliedFilters.category}`,
-      ]
-        .filter(Boolean)
+      const subtitle = activeFilters(appliedFilters, propertyMap, vehicleMap)
+        .map((f) => f.label)
         .join("  |  ");
 
       doc.setFontSize(14);
@@ -208,14 +174,13 @@ function ExpensesPageContent() {
         doc.setTextColor(0);
       }
 
-      const fmt = (v: number | null) =>
-        v === null ? "" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(v);
+      const fmt = (v: number | null) => (v === null ? "" : formatMoney(Number(v)));
 
       autoTable(doc, {
         startY: subtitle ? 27 : 20,
         head: [["Date", "Bank", "Description", "Debit", "Credit", "Category", "Property", "Vehicle", "Comments"]],
         body: (json.items as Expense[]).map((e) => [
-          e.date,
+          formatDate(e.date),
           e.bank,
           e.description,
           fmt(e.debit),
@@ -247,45 +212,68 @@ function ExpensesPageContent() {
 
       const dateStr = new Date().toISOString().slice(0, 10);
       doc.save(`expenses-${dateStr}.pdf`);
+      toast.success(`Exported ${json.total} expense${json.total === 1 ? "" : "s"} to PDF.`);
     } catch (err) {
       console.error("PDF export failed", err);
+      toast.error("The PDF export failed. Try again, or narrow the filters.");
     } finally {
       setExporting(false);
     }
-  }, [appliedFilters, propertyMap, vehicleMap]);
+  }, [appliedFilters, propertyMap, vehicleMap, toast]);
 
   const totalPages = data ? Math.ceil(data.total / PAGE_SIZE) : 0;
+  const chips = activeFilters(appliedFilters, propertyMap, vehicleMap);
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-gray-900">Expenses</h1>
-        <button
-          onClick={() => setShowAddModal(true)}
-          className="shrink-0 rounded-sm bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-        >
-          + Add expense
-        </button>
-      </div>
-      <FilterBar onApply={handleApply} initialValues={filtersFromUrl} onExportPdf={handleExportPdf} exporting={exporting} />
+      <PageHeader
+        title="Expenses"
+        description="Every transaction from your statements, plus cash entries."
+        actions={
+          <Button variant="primary" onClick={() => setShowAddModal(true)}>
+            + Add cash expense
+          </Button>
+        }
+      />
+      {/* Remounts when filters change from outside the form (a removed chip, a sort), so the form shows them. */}
+      <FilterBar
+        key={filtersToParams(appliedFilters).toString()}
+        onApply={handleApply}
+        initialValues={appliedFilters}
+        onExportPdf={handleExportPdf}
+        exporting={exporting}
+        years={years}
+      />
 
-      {error && (
-        <div className="rounded-md bg-red-50 border border-red-200 p-4 text-sm text-red-700">
-          {error}
+      {chips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" aria-label="Active filters">
+          <span className="text-xs font-medium text-gray-700">Filtered by</span>
+          {chips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={() => handleApply(chip.without(appliedFilters))}
+              className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-900 hover:border-blue-400"
+              aria-label={`Remove filter: ${chip.label}`}
+            >
+              {chip.label}
+              <span aria-hidden>×</span>
+            </button>
+          ))}
         </div>
       )}
 
+      {error && <ErrorState message={`Couldn’t load expenses (${error}).`} onRetry={() => setReloadKey((k) => k + 1)} />}
+
       {loading && !data ? (
-        <div className="flex justify-center py-16 text-gray-400 text-sm">
-          Loading…
-        </div>
+        <LoadingState />
       ) : data ? (
         <>
           <div className="flex items-center justify-between">
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-gray-700" aria-live="polite">
               {data.total === 0
                 ? "No expenses found"
-                : `Showing ${data.offset + 1}–${data.offset + data.items.length} of ${data.total} expenses`}
+                : `Showing ${data.offset + 1}–${data.offset + data.items.length} of ${data.total.toLocaleString("en-US")} expenses`}
             </p>
           </div>
           <BulkEditBar
@@ -303,6 +291,9 @@ function ExpensesPageContent() {
             vehicleMap={vehicleMap}
             selectedIds={selectedIds}
             onSelectionChange={setSelectedIds}
+            sort={appliedFilters.sort}
+            order={appliedFilters.order}
+            onSortChange={handleSortChange}
           />
           {totalPages > 1 && (
             <Pagination

@@ -1,6 +1,9 @@
 "use client";
 
-import type { Expense } from "@/types/expense";
+import { isUncategorized } from "@/lib/expenseFilters";
+import { formatDate } from "@/lib/format";
+import type { Expense, ExpenseSort } from "@/types/expense";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 interface Props {
@@ -10,7 +13,27 @@ interface Props {
   vehicleMap?: Record<number, string>;
   selectedIds?: Set<number>;
   onSelectionChange?: (ids: Set<number>) => void;
+  sort?: ExpenseSort;
+  order?: "asc" | "desc";
+  /** Clicking a sortable header calls this; without it the headers are plain. */
+  onSortChange?: (sort: ExpenseSort, order: "asc" | "desc") => void;
 }
+
+const COLUMNS: { label: string; align: "left" | "right"; sort?: ExpenseSort }[] = [
+  { label: "Date", align: "left", sort: "date" },
+  { label: "Bank", align: "left" },
+  { label: "Description", align: "left", sort: "description" },
+  { label: "Debit", align: "right", sort: "amount" },
+  { label: "Credit", align: "right" },
+  { label: "Category", align: "left", sort: "category" },
+  { label: "Property", align: "left" },
+  { label: "Vehicle", align: "left" },
+  { label: "Comments", align: "left" },
+  { label: "Receipt", align: "left" },
+  { label: "Edited", align: "left" },
+];
+
+const rememberScroll = () => sessionStorage.setItem("expenses-scroll", String(window.scrollY));
 
 function fmt(value: number | null): string {
   if (value === null) return "—";
@@ -27,6 +50,9 @@ export default function ExpensesTable({
   vehicleMap = {},
   selectedIds,
   onSelectionChange,
+  sort = "date",
+  order = "desc",
+  onSortChange,
 }: Props) {
   const router = useRouter();
   const selectable = selectedIds !== undefined && onSelectionChange !== undefined;
@@ -58,8 +84,8 @@ export default function ExpensesTable({
 
   if (items.length === 0 && !loading) {
     return (
-      <div className="rounded-lg border border-gray-200 bg-white p-12 text-center text-sm text-gray-500">
-        No expenses match your filters.
+      <div className="rounded-lg border border-gray-200 bg-white p-12 text-center text-sm text-gray-600">
+        No expenses match your filters. Remove a filter above, or clear them all.
       </div>
     );
   }
@@ -69,9 +95,11 @@ export default function ExpensesTable({
       className={`overflow-hidden rounded-lg border border-gray-200 bg-white transition-opacity ${
         loading ? "opacity-60 pointer-events-none" : ""
       }`}
+      aria-busy={loading}
     >
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
+          <caption className="sr-only">Expenses. Select rows to edit several at once; open one from its description.</caption>
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50">
               {selectable && (
@@ -89,26 +117,35 @@ export default function ExpensesTable({
                   />
                 </th>
               )}
-              {[
-                { label: "Date", align: "left" },
-                { label: "Bank", align: "left" },
-                { label: "Description", align: "left" },
-                { label: "Debit", align: "right" },
-                { label: "Credit", align: "right" },
-                { label: "Category", align: "left" },
-                { label: "Property", align: "left" },
-                { label: "Vehicle", align: "left" },
-                { label: "Comments", align: "left" },
-                { label: "Receipt", align: "left" },
-                { label: "Edited", align: "left" },
-              ].map(({ label, align }) => (
-                <th
-                  key={label}
-                  className={`px-4 py-3 text-${align} text-xs font-semibold uppercase tracking-wide text-gray-500`}
-                >
-                  {label}
-                </th>
-              ))}
+              {COLUMNS.map(({ label, align, sort: key }) => {
+                const sorted = key != null && key === sort;
+                const ariaSort = sorted ? (order === "asc" ? "ascending" : "descending") : undefined;
+                return (
+                  <th
+                    key={label}
+                    scope="col"
+                    aria-sort={ariaSort}
+                    className={`px-4 py-3 ${align === "right" ? "text-right" : "text-left"} text-xs font-semibold uppercase tracking-wide text-gray-600`}
+                  >
+                    {key && onSortChange ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const textColumn = key === "description" || key === "category";
+                          onSortChange(key, sorted ? (order === "asc" ? "desc" : "asc") : textColumn ? "asc" : "desc");
+                        }}
+                        className={`inline-flex items-center gap-1 uppercase hover:text-gray-900 ${sorted ? "text-gray-900" : ""}`}
+                        title={key === "amount" ? "Sort by net amount (debit − credit)" : `Sort by ${label.toLowerCase()}`}
+                      >
+                        {label}
+                        <span aria-hidden className="text-[10px]">{sorted ? (order === "asc" ? "▲" : "▼") : "↕"}</span>
+                      </button>
+                    ) : (
+                      label
+                    )}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
@@ -117,14 +154,16 @@ export default function ExpensesTable({
               return (
                 <tr
                   key={expense.id}
-                  onClick={() => {
-                    sessionStorage.setItem("expenses-scroll", String(window.scrollY));
+                  onClick={(e) => {
+                    // The description is a real link (keyboard, middle-click, new tab); the rest of the row is a shortcut to it.
+                    if ((e.target as HTMLElement).closest("a, button, input")) return;
+                    rememberScroll();
                     router.push(`/expenses/${expense.id}`);
                   }}
                   className={`cursor-pointer transition-colors hover:bg-blue-50 ${isSelected ? "bg-blue-50" : ""}`}
                 >
                   {selectable && (
-                    <td className="w-10 px-3 py-3" onClick={(e) => toggleRow(expense.id, e)}>
+                    <td className="w-10 px-3 py-3" onClick={(e) => toggleRow(expense.id, e)} data-select-cell>
                       <input
                         type="checkbox"
                         checked={isSelected}
@@ -139,7 +178,7 @@ export default function ExpensesTable({
                       ? "border-l-4 border-l-amber-400 pl-3 pr-4"
                       : "px-4"
                   }`}>
-                    {expense.date.slice(0, 10)}
+                    {formatDate(expense.date)}
                   </td>
                   <td className="px-4 py-3">
                     <span className="inline-block rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium capitalize text-indigo-700">
@@ -147,9 +186,14 @@ export default function ExpensesTable({
                     </span>
                   </td>
                   <td className="max-w-xs px-4 py-3 text-gray-900">
-                    <span className="block truncate" title={expense.description}>
+                    <Link
+                      href={`/expenses/${expense.id}`}
+                      onClick={rememberScroll}
+                      className="block truncate hover:text-blue-700 hover:underline focus:outline-hidden focus:ring-2 focus:ring-blue-400"
+                      title={expense.description}
+                    >
                       {expense.description}
-                    </span>
+                    </Link>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right font-medium text-red-600">
                     {fmt(expense.debit)}
@@ -158,12 +202,17 @@ export default function ExpensesTable({
                     {fmt(expense.credit)}
                   </td>
                   <td className="px-4 py-3">
-                    {expense.category ? (
+                    {isUncategorized(expense.category) ? (
+                      <span
+                        className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-amber-900"
+                        title="No category matched; set one to improve your reports"
+                      >
+                        {expense.category === "Other" ? "Other · uncategorized" : "Uncategorized"}
+                      </span>
+                    ) : (
                       <span className="inline-block rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700">
                         {expense.category}
                       </span>
-                    ) : (
-                      <span className="text-gray-400">—</span>
                     )}
                   </td>
                   <td className="px-4 py-3">
@@ -172,7 +221,7 @@ export default function ExpensesTable({
                         {propertyMap[expense.property_id]}
                       </span>
                     ) : (
-                      <span className="text-gray-400">—</span>
+                      <span className="text-gray-500">—</span>
                     )}
                   </td>
                   <td className="px-4 py-3">
@@ -181,7 +230,7 @@ export default function ExpensesTable({
                         {vehicleMap[expense.vehicle_id]}
                       </span>
                     ) : (
-                      <span className="text-gray-400">—</span>
+                      <span className="text-gray-500">—</span>
                     )}
                   </td>
                   <td className="max-w-[180px] px-4 py-3 text-gray-600">
@@ -190,7 +239,7 @@ export default function ExpensesTable({
                         {expense.comments}
                       </span>
                     ) : (
-                      <span className="text-gray-400">—</span>
+                      <span className="text-gray-500">—</span>
                     )}
                   </td>
                   <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
@@ -208,7 +257,7 @@ export default function ExpensesTable({
                         View
                       </a>
                     ) : (
-                      <span className="text-gray-300">—</span>
+                      <span className="text-gray-500">—</span>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
@@ -220,7 +269,7 @@ export default function ExpensesTable({
                         Edited
                       </span>
                     ) : (
-                      <span className="text-gray-300">—</span>
+                      <span className="text-gray-500">—</span>
                     )}
                   </td>
                 </tr>
