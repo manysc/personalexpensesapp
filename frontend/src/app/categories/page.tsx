@@ -33,10 +33,11 @@ const KIND_PILL: Record<CategoryKind, string> = {
 };
 
 const toForm = (cat: Category): FormState => ({ name: cat.name, keywords: cat.keywords.join("\n"), kind: cat.kind ?? "expense" });
+// A space at the end of a keyword is kept: "DINER " matches "BB DINER TUCSON" but not "DINERO".
 const parseKeywords = (text: string) =>
   text
     .split("\n")
-    .map((k) => k.trim())
+    .map((k) => k.trimStart())
     .filter(Boolean);
 
 export default function CategoriesPage() {
@@ -367,7 +368,7 @@ export default function CategoriesPage() {
               ))}
             </div>
           </fieldset>
-          <Field label="Keywords (one per line)" hint="Case-sensitive text found in transaction descriptions, e.g. WALMART.">
+          <Field label="Keywords (one per line)" hint="Case-sensitive text found in transaction descriptions, e.g. WALMART. A space at the end counts as part of the keyword.">
             <textarea
               value={form.keywords}
               onChange={(e) => setForm((f) => ({ ...f, keywords: e.target.value }))}
