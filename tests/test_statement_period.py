@@ -12,6 +12,7 @@ CITI = "OCTOBER STATEMENT Costco Cash Back Rewards Summary\nBilling Period: 09/0
 CITI_JAN = "Billing Period: 12/09/25-01/08/26"
 CHASE = "22000000010202122310\nSeptember 18, 2026throughOctober 19, 2026\n"
 CHASE_SPACED = "December 18, 2025 through January 19, 2026"
+AZTECA = "Periodo: del 08 de noviembre 2026 al 30 de noviembre 2026\nFecha de corte: 30 de noviembre 2026"
 WELLS = "October 26, 2026 Page 1 of 5\nWells Fargo Everyday Checking"
 
 
@@ -21,6 +22,9 @@ def test_closing_month_per_bank():
     assert statement_closing_month("chase", CHASE) == (2026, 10)
     assert statement_closing_month("chase", CHASE_SPACED) == (2026, 1)
     assert statement_closing_month("wellsfargo", WELLS) == (2026, 10)
+    assert statement_closing_month("azteca", AZTECA) == (2026, 11)
+    # A Spanish month that is not spelled like the English one.
+    assert statement_closing_month("azteca", "Fecha de corte: 31 de enero 2027") == (2027, 1)
 
 
 def test_unknown_layout_or_bank_returns_none():

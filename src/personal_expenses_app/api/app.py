@@ -1979,6 +1979,7 @@ class PipelineRunRequest(BaseModel):
     wellsfargo_months: list[str] = []
     chase_months: list[str] = []
     banamex_months: list[str] = []
+    azteca_months: list[str] = []
 
 
 def _load_category_keywords() -> Optional[dict[str, list[str]]]:
@@ -2021,6 +2022,7 @@ def run_pipeline(body: PipelineRunRequest):
             "wellsfargo": set(body.wellsfargo_months),
             "chase": set(body.chase_months),
             "banamex": set(body.banamex_months),
+            "azteca": set(body.azteca_months),
         }
         categorizer = RuleBasedExpenseCategorizer(_load_category_keywords())
         db = ExpenseDbPersistence(engine=_get_engine())
@@ -2125,7 +2127,7 @@ def run_pipeline(body: PipelineRunRequest):
 # Statements endpoints (list / upload / download)
 # ---------------------------------------------------------------------------
 
-_VALID_BANKS: set[str] = {"citi", "wellsfargo", "chase", "banamex"}
+_VALID_BANKS: set[str] = {"citi", "wellsfargo", "chase", "banamex", "azteca"}
 _VALID_MONTHS_SET: set[str] = set(_PIPELINE_MONTH_ORDER)
 
 

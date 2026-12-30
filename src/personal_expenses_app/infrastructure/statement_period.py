@@ -15,6 +15,8 @@ from typing import Optional
 
 MONTH_ABBR = ["", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 _MONTH_BY_NAME = {name: i for i, name in enumerate(MONTH_ABBR) if name}
+# The Spanish months whose first three letters differ from the English ones.
+_SPANISH_MONTHS = {"ene": 1, "abr": 4, "ago": 8, "dic": 12}
 
 # Each pattern captures (closing month, closing year) from the first page's text.
 _PATTERNS: dict[str, re.Pattern[str]] = {
@@ -28,6 +30,8 @@ _PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     # Statement date at the top of page 1: "October 26, 2026 Page 1 of 5"
     "wellsfargo": re.compile(r"^\s*([A-Za-z]+)\s+\d{1,2},\s*(\d{4})\s+Page\s+1\s+of\s+\d+", re.IGNORECASE | re.MULTILINE),
+    # "Fecha de corte: 30 de noviembre 2026"
+    "azteca": re.compile(r"Fecha\s+de\s+corte:\s*\d{1,2}\s+de\s+([a-z]+)\s+(?:de\s+)?(\d{4})", re.IGNORECASE),
 }
 
 # Statement keys look like "resources/citi/2026/citi-oct-2026.pdf".
@@ -63,7 +67,8 @@ def _month_number(token: str) -> Optional[int]:
     if token.isdigit():
         n = int(token)
         return n if 1 <= n <= 12 else None
-    return _MONTH_BY_NAME.get(token[:3].lower())
+    abbreviation = token[:3].lower()
+    return _MONTH_BY_NAME.get(abbreviation) or _SPANISH_MONTHS.get(abbreviation)
 
 
 def statement_closing_month(bank: str, first_page_text: Optional[str]) -> Optional[tuple[int, int]]:

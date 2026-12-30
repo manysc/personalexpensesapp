@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from personal_expenses_app.infrastructure import statement_loader
+from personal_expenses_app.infrastructure.azteca_file_loader import AztecaFileLoader
 from personal_expenses_app.infrastructure.banamex_file_loader import BanamexFileLoader
 from personal_expenses_app.infrastructure.chase_file_loader import ChaseFileLoader
 from personal_expenses_app.infrastructure.citi_file_loader import CARDHOLDER_NAMES, CitiFileLoader
@@ -366,6 +367,84 @@ def test_banamex_statement_without_movements_is_empty():
 
     assert df.empty
     assert list(df.columns) == COLUMNS
+
+
+# ---------------------------------------------------------------------------
+# Banco Azteca
+# ---------------------------------------------------------------------------
+
+AZTECA_KEY = "resources/azteca/2026/azteca-mar-2026.pdf"
+AZTECA_PAGES = [
+    "Fecha de corte: 31 de marzo 2026\n"
+    "( + ) Depósitos del Periodo + $5,550.00 Ver Detalle Pag. 1\n"
+    "Depósitos ( + ) $5,550.00 Ver Detalle Pag. 1\n"
+    "( - ) Retiros del Periodo - $2,775.00 Ver Detalle Pag. 2\n"
+    "Total Depósitos del mes\n"
+    "Lugar o Canal de\n"
+    "Fecha Concepto Monto de la Operación\n"
+    "Operación\n"
+    "08/03/2026 DEPOSITO EN EFECTIVO (+) $1,850.00 0123 SUCURSAL\n"
+    "EJEMPLO\n"
+    "18/03/2026 RECEPCION DE DINERO MTCN: (+) $3,700.00 BANCO AZTECA\n"
+    "12345678901\n"
+    "Total $5,550.00\n"
+    "Saldo promedio del mes* $4,000.00\n"
+    "Total de Retiros del mes\n"
+    "Lugar o Canal de\n"
+    "Fecha Concepto Monto de la Operación\n"
+    "Operación\n"
+    "20/03/2026 ENVIO SPEI (-) $925.00 APP BANCO AZTECA\n"
+    "Continúa en la siguiente hoja . . .\n"
+    "* En caso de no contar con RFC",
+    "Lugar o Canal de\n"
+    "Fecha Concepto Monto de la Operación\n"
+    "Operación\n"
+    "27/03/2026 ENVIO TRANSFERENCIA SPEI (-) $1,850.00 APP BANCO AZTECA\n"
+    "HORARIO EXTENDIDO\n"
+    "Total $2,775.00\n"
+    "Comisiones Cobradas = $0.00",
+]
+
+
+def test_azteca_reads_deposits_and_withdrawals_in_dollars():
+    df = AztecaFileLoader().parse_statement(AZTECA_KEY, AZTECA_PAGES)
+
+    assert set(df["Bank"]) == {"azteca"}
+    assert rows(df) == [
+        # A branch says where it happened; the bank's own channels are left out.
+        ("2026-03-08", "DEPOSITO EN EFECTIVO 0123 SUCURSAL EJEMPLO", None, 100.00),
+        ("2026-03-18", "RECEPCION DE DINERO MTCN: 12345678901", None, 200.00),
+        ("2026-03-20", "ENVIO SPEI", 50.00, None),
+        ("2026-03-27", "ENVIO TRANSFERENCIA SPEI HORARIO EXTENDIDO", 100.00, None),
+    ]
+
+
+def test_azteca_statement_adds_up_in_pesos():
+    _, reconciliation = AztecaFileLoader().read_statement(AZTECA_KEY, AZTECA_PAGES)
+
+    assert reconciliation.printed == StatementTotals(2775.00, 5550.00)
+    assert reconciliation.matches
+    assert reconciliation.currency == "MXN"
+
+
+def test_azteca_reads_text_as_ocr_garbles_it():
+    pages = [
+        page.replace("Depósitos", "Dep6sitos").replace("Operación", "Operaciön").replace("(-) $925", "$925")
+        for page in AZTECA_PAGES
+    ]
+
+    df, reconciliation = AztecaFileLoader().read_statement(AZTECA_KEY, pages)
+
+    assert len(df) == 4
+    assert reconciliation.matches
+
+
+def test_azteca_reports_a_transaction_it_could_not_read():
+    pages = [AZTECA_PAGES[0], AZTECA_PAGES[1].replace("27/03/2026", "27/0312026")]
+
+    _, reconciliation = AztecaFileLoader().read_statement(AZTECA_KEY, pages)
+
+    assert reconciliation.differences == ["debits read 925.00, statement 2,775.00 (1,850.00 missing)"]
 
 
 # ---------------------------------------------------------------------------

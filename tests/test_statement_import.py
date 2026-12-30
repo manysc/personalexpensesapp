@@ -13,15 +13,15 @@ def test_statement_key():
 
 
 def test_loaders_are_registered_by_bank_in_load_order():
-    assert list(LOADERS) == ["citi", "wellsfargo", "chase", "banamex"]
+    assert list(LOADERS) == ["citi", "wellsfargo", "chase", "banamex", "azteca"]
     assert all(loader.bank == bank for bank, loader in LOADERS.items())
 
 
 @pytest.mark.parametrize(
     "statements, configured, cpus, expected",
     [
-        (4, None, 8, 1),  # One month's statements: not worth starting processes.
-        (5, None, 8, 5),
+        (5, None, 8, 1),  # One month's statements: not worth starting processes.
+        (6, None, 8, 6),
         (48, None, 8, 8),
         (48, "3", 8, 3),
         (48, "1", 8, 1),

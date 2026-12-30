@@ -275,7 +275,7 @@ def list_vehicle_services(vehicle_id: int) -> Any:
 
 @mcp.tool(annotations=READ)
 def list_statement_months(bank: str, year: str) -> Any:
-    """Months (jan..dec) that have an uploaded statement PDF for a bank (citi, wellsfargo, chase, banamex) and year."""
+    """Months (jan..dec) that have an uploaded statement PDF for a bank (citi, wellsfargo, chase, banamex, azteca) and year."""
     return _request("GET", f"/statements/{bank}/{year}")
 
 
@@ -570,7 +570,7 @@ def delete_vehicle_service(vehicle_id: int, service_id: int) -> Any:
 def upload_statement(bank: str, year: str, month: str, file_path: str) -> Any:
     """Upload a bank statement PDF from this computer.
 
-    bank: citi, wellsfargo, chase or banamex. year: YYYY. month: three-letter lowercase name
+    bank: citi, wellsfargo, chase, banamex or azteca. year: YYYY. month: three-letter lowercase name
     (jan, feb, ..., dec). Replaces any statement already stored for that bank/month. After
     uploading, call run_import_pipeline to load its transactions into the database.
     """
@@ -606,6 +606,7 @@ def run_import_pipeline(
     wellsfargo_months: list[str] | None = None,
     chase_months: list[str] | None = None,
     banamex_months: list[str] | None = None,
+    azteca_months: list[str] | None = None,
 ) -> Any:
     """Import uploaded statement PDFs into the database (parse, categorize, upsert).
 
@@ -623,6 +624,7 @@ def run_import_pipeline(
             wellsfargo_months=wellsfargo_months or [],
             chase_months=chase_months or [],
             banamex_months=banamex_months or [],
+            azteca_months=azteca_months or [],
         ),
         timeout=max(TIMEOUT, 600),
     )

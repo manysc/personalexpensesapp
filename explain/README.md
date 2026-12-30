@@ -1,6 +1,6 @@
 # personalexpensesapp
 
-Personal finance app. Bank-statement PDFs (Citi, Wells Fargo, Chase, Banamex) stored in SeaweedFS S3 go through a keyword categorizer into Postgres, served by FastAPI (`:8000`) and a Next.js 16 dashboard (`:3000`) with an Ollama chat widget.
+Personal finance app. Bank-statement PDFs (Citi, Wells Fargo, Chase, Banamex, Banco Azteca) stored in SeaweedFS S3 go through a keyword categorizer into Postgres, served by FastAPI (`:8000`) and a Next.js 16 dashboard (`:3000`) with an Ollama chat widget.
 
 ## Purpose
 
@@ -10,7 +10,7 @@ Imports monthly statements, categorizes transactions, and tracks expenses, recei
 
 **Backend: `src/personal_expenses_app/`**
 - `api/app.py` (~1.9k lines) → the whole FastAPI app: ORM models, `_run_migrations`, `lifespan`, all routes, and the pipeline thread.
-- `infrastructure/{citi,wellsfargo,chase,banamex}_file_loader.py` → pdfplumber and regex statement parsers. Each returns a DataFrame with `Date, Bank, Description, Debit, Credit`. They share `statement_loader.py` (base class: S3 fetch, statement period, DataFrame), `statement_reconciliation.py` (`StatementTotals`, `Reconciliation`: read vs printed totals), `pdf_text.py` (PDF → page text) and `statement_import.py` (loader registry and `StatementBatch`, which the pipeline uses to extract text in worker processes).
+- `infrastructure/{citi,wellsfargo,chase,banamex,azteca}_file_loader.py` → pdfplumber and regex statement parsers. Each returns a DataFrame with `Date, Bank, Description, Debit, Credit`. They share `statement_loader.py` (base class: S3 fetch, statement period, DataFrame), `statement_reconciliation.py` (`StatementTotals`, `Reconciliation`: read vs printed totals), `pdf_text.py` (PDF → page text), `pdf_ocr.py` (Windows OCR for PDFs without text) and `statement_import.py` (loader registry and `StatementBatch`, which the pipeline uses to extract text in worker processes).
 - `infrastructure/expense_db_persistence.py` → `ExpenseDbPersistence` upsert. It declares `all_expenses` a second time, partially.
 - `infrastructure/s3_storage.py` → the only module that talks to boto3/SeaweedFS: `get_object_bytes`, `put_object_bytes`, `object_exists`, `delete_object`, `list_keys`, `ensure_bucket_exists`.
 - `infrastructure/citi_csv_file_loader.py`, `infrastructure/file_persistence.py`, `core/ml_based_expense_categorizer.py`, `core/corrections.py` → the legacy scikit-learn path, used by `main.py` with `resources/corrections.csv`.
@@ -48,9 +48,9 @@ Imports monthly statements, categorizes transactions, and tracks expenses, recei
 | Categories | `GET`, `POST /categories`<br>`PUT`, `DELETE /categories/{category_id}`<br>`POST /categories/seed`<br>`GET /banks` |
 | Rentals | `GET`, `POST /rental-properties`<br>`PUT`, `DELETE /rental-properties/{property_id}`<br>`POST /rental-properties/{property_id}/sync-expenses` |
 | Vehicles | `GET`, `POST /vehicles`<br>`GET`, `PUT`, `DELETE /vehicles/{vehicle_id}`<br>`GET`, `POST /vehicles/{vehicle_id}/services`<br>`PUT`, `DELETE /vehicles/{vehicle_id}/services/{service_id}` |
-| Import | `POST /pipeline/run`. Body `PipelineRunRequest`: `year`, `citi_months`, `wellsfargo_months`, `chase_months`, `banamex_months`, with months as `jan`…`dec`. Streams `text/plain`. |
+| Import | `POST /pipeline/run`. Body `PipelineRunRequest`: `year`, `citi_months`, `wellsfargo_months`, `chase_months`, `banamex_months`, `azteca_months`, with months as `jan`…`dec`. Streams `text/plain`. |
 | Reconciliation | `GET /reconciliation/{year}?bank=&month=`. Read-only. `POST` runs the same check and files Action Items. Per uploaded statement: totals read vs totals printed on the statement (`adds_up`), transactions not in the database (`missing`), and `complete`. |
-| Statements | `GET /statements/{bank}/{year}`<br>`POST`, `GET /statements/{bank}/{year}/{month}`<br>`bank` must be in `_VALID_BANKS` = `citi`, `wellsfargo`, `chase`, `banamex`. |
+| Statements | `GET /statements/{bank}/{year}`<br>`POST`, `GET /statements/{bank}/{year}/{month}`<br>`bank` must be in `_VALID_BANKS` = `citi`, `wellsfargo`, `chase`, `banamex`, `azteca`. |
 
 **Frontend proxies:** each backend path has its own route file, with one exception: `api/expenses/[id]/comments` and `api/expenses/[id]/property` both forward to `PATCH /expenses/{id}`.
 

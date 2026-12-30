@@ -19,6 +19,15 @@ dependencies = [
     "uvicorn[standard]>=0.55.0",
     "python-multipart>=0.0.34",
     "boto3>=1.44.13",
+    "winrt-runtime>=4.2.1 ; sys_platform == 'win32'",
+    "winrt-windows-foundation>=4!10.0.28000.3231 ; sys_platform == 'win32'",
+    "winrt-windows-foundation-collections>=4!10.0.28000.3231 ; sys_platform == 'win32'",
+    "winrt-windows-globalization>=4!10.0.28000.3231 ; sys_platform == 'win32'",
+    "winrt-windows-graphics-imaging>=4!10.0.28000.3231 ; sys_platform == 'win32'",
+    "winrt-windows-media-ocr>=4!10.0.28000.3231 ; sys_platform == 'win32'",
+    "winrt-windows-security-cryptography>=4!10.0.28000.3231 ; sys_platform == 'win32'",
+    "winrt-windows-storage-streams>=4!10.0.28000.3231 ; sys_platform == 'win32'",
+    "pypdfium2>=5",
 ]
 
 [project.scripts]

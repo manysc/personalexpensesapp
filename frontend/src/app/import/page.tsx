@@ -23,6 +23,7 @@ const BANKS = [
   { key: "wellsfargo", label: "Wells Fargo" },
   { key: "chase",      label: "Chase"       },
   { key: "banamex",    label: "Banamex"     },
+  { key: "azteca",     label: "Banco Azteca" },
 ] as const;
 
 type BankKey = (typeof BANKS)[number]["key"];
@@ -35,7 +36,7 @@ interface StatementCheck {
 }
 
 function emptyMonthSets(): MonthSet {
-  return { citi: new Set(), wellsfargo: new Set(), chase: new Set(), banamex: new Set() };
+  return { citi: new Set(), wellsfargo: new Set(), chase: new Set(), banamex: new Set(), azteca: new Set() };
 }
 
 const CURRENT_YEAR = String(new Date().getFullYear());
@@ -161,6 +162,7 @@ export default function ImportPage() {
       wellsfargo_months: Array.from(selectedMonths.wellsfargo),
       chase_months: Array.from(selectedMonths.chase),
       banamex_months: Array.from(selectedMonths.banamex),
+      azteca_months: Array.from(selectedMonths.azteca),
     };
     try {
       const response = await fetch("/api/pipeline/run", {

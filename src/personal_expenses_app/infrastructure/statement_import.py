@@ -18,6 +18,7 @@ from typing import Iterable, Optional
 
 import pandas as pd
 
+from personal_expenses_app.infrastructure.azteca_file_loader import AztecaFileLoader
 from personal_expenses_app.infrastructure.banamex_file_loader import BanamexFileLoader
 from personal_expenses_app.infrastructure.chase_file_loader import ChaseFileLoader
 from personal_expenses_app.infrastructure.citi_file_loader import CitiFileLoader
@@ -32,7 +33,9 @@ logger = logging.getLogger(__name__)
 # In the order a month's statements are loaded.
 LOADERS: dict[str, StatementLoader] = {
     loader.bank: loader
-    for loader in (CitiFileLoader(), WellsfargoFileLoader(), ChaseFileLoader(), BanamexFileLoader())
+    for loader in (
+        CitiFileLoader(), WellsfargoFileLoader(), ChaseFileLoader(), BanamexFileLoader(), AztecaFileLoader()
+    )
 }
 
 # Set to 1 to always extract text in the server process.
