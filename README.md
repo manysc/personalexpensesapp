@@ -140,13 +140,15 @@ Add it to the Claude desktop app (**Settings → Developer → Edit Config**, fi
 
 ```json
 "expenses": {
-  "command": "uv",
-  "args": ["run", "--script", "C:\\Users\\T-SALAS\\GitHub\\personalexpensesapp\\mcp_server\\expenses_mcp_server.py"],
+  "command": "cmd",
+  "args": ["/c", "%USERPROFILE%\\.local\\bin\\uv.exe", "run", "--script", "%USERPROFILE%\\GitHub\\personalexpensesapp\\mcp_server\\expenses_mcp_server.py"],
   "env": { "EXPENSES_API_URL": "http://localhost:8000" }
 }
 ```
 
-Then fully quit and reopen the Claude desktop app. If it can't find `uv`, use its full path as `command` (run `(Get-Command uv).Source` in PowerShell to get it).
+`cmd` replaces `%USERPROFILE%` with the current user's folder, so the same config works on any computer or Windows account where the repo is in `GitHub\personalexpensesapp` inside that folder; if it is somewhere else, change the path.
+
+Then fully quit and reopen the Claude desktop app. The config uses the folder where uv's own installer puts `uv.exe`, so `uv` doesn't have to be on the PATH. If you installed it another way (winget, for example), replace that path with the one `(Get-Command uv).Source` prints in PowerShell, with double backslashes.
 
 How it runs:
 
@@ -163,7 +165,7 @@ Tools:
 - **Delete** (marked destructive): `delete_expense`, `delete_receipt`, `delete_category`, `delete_rental_property`, `delete_vehicle`, `delete_vehicle_service`
 - **App processes:** `restart_app` (target `backend`, `frontend` or `both`), `stop_app` (backs up, then stops), `get_app_status`
 
-`restart_app` stops whatever is listening on port 8000 (backend) or 3000 (frontend), along with the `uv`/`npm` process that launched it (the terminal you started it from stays open), and starts it again in the background: the backend with `uv run python -m personal_expenses_app.serve` and `S3_ENDPOINT_URL=http://localhost:8333`, the frontend with `npm run dev`. It starts them if they weren't running, waits until they answer, and returns the last log lines if one fails to start. Their output goes to `logs/backend.log` and `logs/frontend.log` (gitignored) rather than a terminal. Postgres and SeaweedFS still need `docker compose up -d postgres seaweedfs`. If `uv` or `npm` isn't on the PATH the Claude desktop app gives the server, set `EXPENSES_UV` / `EXPENSES_NPM` to their full paths in the config's `env`.
+`restart_app` stops whatever is listening on port 8000 (backend) or 3000 (frontend), along with the `uv`/`npm` process that launched it (the terminal you started it from stays open), and starts it again in the background: the backend with `uv run python -m personal_expenses_app.serve` and `S3_ENDPOINT_URL=http://localhost:8333`, the frontend with `npm run dev`. It starts them if they weren't running, waits until they answer, and returns the last log lines if one fails to start. Their output goes to `logs/backend.log` and `logs/frontend.log` (gitignored) rather than a terminal. Postgres and SeaweedFS still need `docker compose up -d postgres seaweedfs`. If `uv` isn't on the PATH the Claude desktop app gives the server, `restart_app` uses the `uv` that started the server; set `EXPENSES_UV` in the config's `env` to use a different one. If `npm` isn't on that PATH, set `EXPENSES_NPM` to its full path.
 
 `stop_app` closes the app: before stopping the backend it backs up Postgres and SeaweedFS (see [Backups](#backups)), and if a backup fails it stops nothing unless called with `backup=False`. Restarting doesn't back up. Set `EXPENSES_DOCKER` if `docker` isn't on the PATH.
 

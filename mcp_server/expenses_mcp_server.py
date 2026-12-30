@@ -22,6 +22,7 @@ Environment:
     EXPENSES_REPO_DIR       Repo root (default: the parent of this script's folder)
     EXPENSES_LOG_DIR        Where restart_app writes backend.log/frontend.log (default <repo>/logs)
     EXPENSES_UV, EXPENSES_NPM, EXPENSES_DOCKER  Full paths to uv/npm/docker when they are not on PATH
+                            (uv is also found through the `uv run` that started this server)
 """
 
 from __future__ import annotations
@@ -748,11 +749,22 @@ def _stop(port: int) -> list[int]:
     return sorted(procs)
 
 
+def _find_uv() -> str:
+    """Path to uv: EXPENSES_UV, PATH, the uv that started this server, or its installer's folder."""
+    uv = os.environ.get("EXPENSES_UV") or shutil.which("uv")
+    if uv:
+        return uv
+    # `uv run` sets UV to its own path, so this works when the MCP config starts uv by full path.
+    candidates = [os.environ.get("UV"), Path.home() / ".local" / "bin" / ("uv.exe" if os.name == "nt" else "uv")]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return str(candidate)
+    raise ToolError("Cannot find `uv`; set EXPENSES_UV to its full path in the MCP config.")
+
+
 def _app_spec(app: AppName) -> dict[str, Any]:
     if app == "backend":
-        uv = os.environ.get("EXPENSES_UV") or shutil.which("uv")
-        if not uv:
-            raise ToolError("Cannot find `uv` on PATH; set EXPENSES_UV to its full path in the MCP config.")
+        uv = _find_uv()
         return dict(
             port=BACKEND_PORT,
             url=API_URL,
