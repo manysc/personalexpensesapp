@@ -10,6 +10,9 @@
            project's containers. If a backup fails the containers keep running, so it can be retried.
            Docker Desktop itself stays open.
 
+    Ctrl+C is ignored while it runs: VS Code sends one to open terminals when the Python extension
+    activates the .venv, which used to end the script halfway. Close the terminal to abort.
+
     Output goes to logs/backend.log and logs/frontend.log, the same files the MCP restart_app tool uses.
 
 .EXAMPLE
@@ -38,6 +41,16 @@ $Apps = @{
     frontend = @{ Port = 3000; Url = 'http://localhost:3000'; Log = Join-Path $LogDir 'frontend.log' }
 }
 
+function Set-IgnoreCtrlC([bool]$Ignore) {
+    # The process-wide flag, which docker, uv and npm inherit. [Console]::TreatControlCAsInput is not
+    # enough: running a native command resets it.
+    if (-not ('ExpensesApp.Console' -as [type])) {
+        Add-Type -Namespace ExpensesApp -Name Console -MemberDefinition `
+            '[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);'
+    }
+    [void][ExpensesApp.Console]::SetConsoleCtrlHandler([IntPtr]::Zero, $Ignore)
+}
+
 function Get-AppProcess([string]$App) {
     # Matched by command line, not by port, so another project's server on the same port is never touched.
     if ($App -eq 'backend') {
@@ -64,7 +77,7 @@ function Test-Docker {
 
 function Start-Docker {
     if (Test-Docker) { return }
-    Write-Host 'Starting Docker Desktop...'
+    Write-Host 'Starting Docker Desktop (this can take a minute)...'
     Start-Process (Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe')
     $deadline = (Get-Date).AddMinutes(3)
     while (-not (Test-Docker)) {
@@ -195,10 +208,14 @@ function Stop-App {
     Write-Host 'Stopped.' -ForegroundColor Green
 }
 
+Set-IgnoreCtrlC $true
 try {
     if ($Action -eq 'start') { Start-App } else { Stop-App }
 }
 catch {
     Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
+}
+finally {
+    Set-IgnoreCtrlC $false
 }
