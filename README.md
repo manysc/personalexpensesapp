@@ -12,6 +12,18 @@ The app parses monthly bank statement PDFs (Citi, Wells Fargo, Chase, Banamex), 
 
 Commands below are for PowerShell on Windows, run from the project root unless noted.
 
+## Start and Stop
+
+Once the app is configured (see [Configure](#1-configure)), one PowerShell script runs all of it:
+
+```powershell
+.\scripts\app.ps1 start            # Docker Desktop, Postgres, SeaweedFS, backend and frontend
+.\scripts\app.ps1 stop             # stops the servers, backs up, then stops the containers
+.\scripts\app.ps1 stop -NoBackup
+```
+
+The servers run in the background and write to `logs/backend.log` and `logs/frontend.log`. If a backup fails, `stop` leaves the containers running so you can run it again. The sections below start each part by hand.
+
 ## Run Backend
 
 The backend is a FastAPI app served by uvicorn on the host (not in Docker). Commands below are for PowerShell, run from the project root.
@@ -184,6 +196,7 @@ Started with `uv run python -m personal_expenses_app.serve` (or the MCP `restart
 - Ctrl+C / Ctrl+Break: runs both backups and waits for them. Code reloads (`--reload`) don't back up.
 - Closing the terminal window, signing out or shutting Windows down: Windows gives the process only a few seconds, so the backups are started in their containers and finish there.
 - MCP `stop_app`: backs up, then stops the backend.
+- `scripts/app.ps1 stop`: stops the backend, backs up, then stops the containers.
 - Killed outright (Task Manager's End task, `restart_app`): no backup.
 
 Docker must be running, with Postgres and SeaweedFS up. Turn it off with `BACKUP_ON_APP_EXIT=false` in `.env`.

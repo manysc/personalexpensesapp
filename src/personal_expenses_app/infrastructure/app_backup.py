@@ -5,7 +5,8 @@ schedule, once, inside that service's container (`docker compose exec`), or in a
 container of the same service when it is not running (`docker compose run`). So it writes
 to the same folder: POSTGRES_BACKUP_HOST_DIR / S3_BACKUP_HOST_DIR from .env.
 
-Used by `personal_expenses_app.serve` when the backend stops.
+Used by `personal_expenses_app.serve` when the backend stops, and by `scripts/app.ps1 stop`, which runs
+`python -m personal_expenses_app.infrastructure.app_backup` (exit code 1 if a backup fails).
 
 Environment:
     BACKUP_ON_APP_EXIT  Back up when the backend stops (default: true)
@@ -19,6 +20,8 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+from dotenv import load_dotenv
 
 REPO_DIR = Path(__file__).resolve().parents[3]
 
@@ -98,3 +101,21 @@ def run_backups(*, detach: bool = False, timeout: float = 300) -> list[BackupRes
     except (subprocess.TimeoutExpired, OSError):
         running = set()
     return [run_backup(job, detach=detach, timeout=timeout, running=running) for job in JOBS]
+
+
+def main() -> int:
+    load_dotenv(REPO_DIR / ".env")  # BACKUP_ON_APP_EXIT
+    if not enabled():
+        print("BACKUP_ON_APP_EXIT is off; not backing up.")
+        return 0
+    print("Backing up Postgres and SeaweedFS...", flush=True)
+    results = run_backups()
+    for result in results:
+        print(f"  {result.job.name} backup: {'done' if result.ok else 'FAILED'}")
+        if result.output:
+            print("    " + result.output.replace("\n", "\n    "))
+    return 0 if all(result.ok for result in results) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

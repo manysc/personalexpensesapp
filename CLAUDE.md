@@ -8,6 +8,8 @@ Personal finance app: parses monthly bank statement PDFs (Citi, Wells Fargo, Cha
 
 ## Commands
 
+Whole app in the background: `.\scripts\app.ps1 start` / `.\scripts\app.ps1 stop [-NoBackup]` (Docker services, backend, frontend; logs in `logs/`). By hand:
+
 Backend (Python ≥3.11, uv-managed `.venv`, package installed editable from `src/`):
 
 ```powershell

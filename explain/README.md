@@ -29,6 +29,7 @@ Imports monthly statements, categorizes transactions, and tracks expenses, recei
 - `types/expense.ts` → shared TypeScript types.
 
 **Ops**
+- `scripts/app.ps1` (`start` / `stop`: Docker services, backend and frontend; `stop` backs up)
 - `docker-compose.yml`
 - `Dockerfile.backup` with `scripts/backup_s3_bucket.py`
 - `Dockerfile.pg-backup` with `scripts/backup_postgres_db.sh`
